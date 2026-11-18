@@ -1,0 +1,14 @@
+services:
+  cflowchart:
+    build: .
+    image: cflowchart:0.5.0
+    container_name: cflowchart
+    ports:
+      - "8765:8765"
+    restart: unless-stopped
+    # The service never writes to disk, so give it nothing to write to.
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true

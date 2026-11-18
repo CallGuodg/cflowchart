@@ -1,0 +1,59 @@
+cflowchart 0.5.0  —  Windows 免安装版
+=====================================
+
+把 C 函数源码转成标准流程图。不需要能编译、不需要头文件、不需要宏定义。
+
+
+一、图形界面（最常用）
+----------------------
+
+1. 双击本目录下的 cflowchart.exe
+2. 会自动打开浏览器，地址是 http://127.0.0.1:8765/
+3. 左边粘贴或编写 C 函数，右边实时出图
+4. 顶栏切到「手动」后，改完代码按 ⟳ 刷新（或 Ctrl+Enter），
+   图上会用颜色标出这一版相对上一版改了什么：
+       绿 = 新增语句    琥珀 = 语句文本变了
+       蓝 = 分支去向变了   虚线红框 = 被删掉的语句
+
+关掉那个黑色命令行窗口 = 停止服务。
+
+
+二、命令行
+----------
+
+在本文件夹的地址栏输入 cmd 回车，然后：
+
+    cflowchart.exe motor.c                         第一个函数，DOT 到屏幕
+    cflowchart.exe motor.c -l                      列出文件里所有函数
+    cflowchart.exe motor.c -f ctrl_loop -F svg -o out\ctrl.svg
+    cflowchart.exe motor.c -f isr -F html --inline-mermaid -o isr.html
+    cflowchart.exe diff old.c new.c                两个版本的分支结构比没比
+
+-F 可选：dot / svg / mermaid / html / json
+完整说明见 README.md。
+
+
+三、常见问题
+------------
+
+Q: 双击后浏览器没打开？
+A: 手动访问 http://127.0.0.1:8765/ 。命令行窗口里也打印了实际地址。
+
+Q: 8765 端口被占用？
+A: cflowchart.exe serve -p 8900 ，会打印新地址。
+
+Q: 公司电脑的安全策略不让运行 exe？
+A: 这台机器开启了应用程序控制策略（WDAC / AppLocker）时，任何未签名
+   的 exe 都会被拦。改用 Python 包安装，效果完全一样：
+
+       pip install cflowchart-0.5.0-py3-none-any.whl
+       python -m cflowchart.cli serve
+
+   或者直接用源码跑：把源码目录的 src 加到 PYTHONPATH，
+   python -m cflowchart.cli serve
+
+Q: 想在没有 Python 的机器上看图？
+A: demo\protection_v2.html 双击即可，Mermaid 已内联，完全离线。
+
+Q: 出图能贴进文档吗？
+A: -F svg / -F dot 可以直接插进 Word、Confluence；-F html 适合发链接。

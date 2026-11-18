@@ -176,3 +176,36 @@ y = 2;
 4. 用 `-F json` 拿结构化数据，接自己的可视化
 
 如果一个大函数本身逻辑就复杂到画不清，这通常是有价值的信号 —— 该拆函数了。
+
+---
+
+## 9. 分发形态各自的边界
+
+| 形态 | 边界 |
+|---|---|
+| `cflowchart.exe` | 单文件 PyInstaller 包，启动要解压到临时目录，首屏约 1–2 秒；只支持 Windows x64 |
+| wheel | 平台无关，但依赖 `tree-sitter` 的预编译轮子，目标 Python 版本太新（如 3.14 刚发布时）可能只有源码包 |
+| Docker 镜像 | 基于 `python:3.12-slim`；tree-sitter 0.23.2 在 3.12 有 manylinux 轮子，换到 3.13 就需要编译器 |
+| 单文件 HTML | 只读，不能在页面上改代码；文件约 3.3 MB（Mermaid 内联） |
+
+### 被应用程序控制策略拦下的 exe
+
+启用了 WDAC / AppLocker 的 Windows 机器会拒绝任何未签名的可执行文件：
+
+```
+应用程序控制策略已阻止此文件。 (WinError 4551)
+```
+
+这不是打包出错，是策略按签名判断的结果，换个目录、换个用户都一样。
+两条可用的路：
+
+1. `pip install cflowchart-0.5.0-py3-none-any.whl` —— 用已签名的 `python.exe` 加载同一套代码
+2. 直接用源码：`python -m cflowchart.cli serve`
+
+界面和命令行行为完全一致，因为 exe 里跑的本来就是这份代码。
+
+### exe 里没有 Graphviz
+
+`-F svg` 靠外部 `dot` 二进制，没有被塞进 exe（Graphviz 本体约 20 MB，且多数机器装着）。
+没装时程序会打印安装命令，并提示改用 `-F html --inline-mermaid`（自带 Mermaid、离线可看）。
+`-F dot` / `-F mermaid` / `-F html` / `serve` 都不需要 Graphviz。

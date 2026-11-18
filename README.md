@@ -8,6 +8,9 @@ cflowchart obc_control.c -f run_protection_check -F svg -o out/protection.svg
 
 不需要能编译通过，不需要头文件，不需要宏定义。丢一个 `.c` 文件进去就能出图。
 
+> **下载**：[Releases](https://github.com/CallGuodg/cflowchart/releases) 里有 Windows 免安装 exe、
+> pip 用的 wheel、Docker 部署包。选哪个、怎么用，见[「拿到它：三种形态」](#拿到它三种形态)。
+
 ---
 
 ## 效果
@@ -163,25 +166,93 @@ git show HEAD~1:motor.c > /tmp/old.c && cflowchart diff /tmp/old.c motor.c --fai
 
 ---
 
-## 安装
+## 拿到它：三种形态
+
+| 你要做什么 | 拿这个 | 需要什么 |
+|---|---|---|
+| 自己电脑上用，双击就开 | `cflowchart-0.5.0-win64.zip` | 无（Windows 10/11 x64） |
+| 部署到服务器、局域网共享 | `cflowchart-0.5.0-web.zip` | Docker，或 Python 3.9+ |
+| 只把一张图发给别人看 | `-F html --inline-mermaid` 出的单文件 HTML | 只要浏览器 |
+
+都放在 [Releases](https://github.com/CallGuodg/cflowchart/releases) 页面，附带 `SHA256SUMS.txt`。
+
+### 一、Windows 免安装版（exe）
+
+解压得到一个文件夹，双击 `cflowchart.exe`：自动起本地服务并打开浏览器，
+左边写代码，右边实时出图。命令行用法在同一目录下：
+
+```bat
+cflowchart.exe motor.c -f ctrl_loop -F mermaid
+cflowchart.exe motor.c -f isr -F html --inline-mermaid -o isr.html
+cflowchart.exe diff old.c new.c
+```
+
+第一次用先跑自检，它会告诉你三件可能出问题的事（内置界面资源、C 解析器、
+Graphviz）到底通不通：
+
+```bat
+cflowchart.exe doctor
+```
+
+```text
+cflowchart   0.5.0
+python       3.13.14  (frozen bundle)
+platform     win32
+web assets   ok  (C:\Users\you\AppData\Local\Temp\_MEIxxxx\cflowchart\web_assets, mermaid 3.2 MB)
+parser       ok  (tree-sitter 0.23.2, tree-sitter-c 0.23.4; 6 nodes from a one-line function)
+graphviz     not found  -- only -F svg needs it; -F mermaid, -F html and `serve` work without it
+```
+
+exe 是单文件、免安装、不写注册表，删掉文件就算卸载。
+
+### 二、部署 Web UI
 
 ```bash
-git clone <this-repo>
+unzip cflowchart-0.5.0-web.zip && cd cflowchart-0.5.0-web
+docker compose up -d --build
+```
+
+打开 `http://<服务器地址>:8765/`。包里带一个平台无关的 wheel，没有 Docker 的机器直接：
+
+```bash
+pip install cflowchart-0.5.0-py3-none-any.whl
+cflowchart serve --host 0.0.0.0 -p 8765 --no-browser
+```
+
+局域网共享、systemd 服务、Nginx 反代与安全边界，见包内 `DEPLOY.md`。
+
+### 三、pip 安装（任何平台）
+
+```bash
+pip install cflowchart-0.5.0-py3-none-any.whl
+python -m cflowchart.cli doctor
+```
+
+> **公司电脑拦 exe 怎么办**：启用了应用程序控制策略（WDAC / AppLocker）的机器，
+> 未签名的 exe 一律被拦，报 `应用程序控制策略已阻止此文件`。这不是程序的问题，
+> 换 pip 这条路即可，功能完全一样。
+
+### 从源码
+
+```bash
+git clone https://github.com/CallGuodg/cflowchart
 cd cflowchart
 pip install -e .
 ```
 
-如果装完后 `cflowchart` 命令提示找不到，是因为 Python 的 `Scripts` 目录不在 PATH 里。两种办法：
+装完 `cflowchart` 提示找不到命令，是 Python 的 `Scripts` 目录不在 PATH：
 
 ```bash
-# 方式一：直接用模块方式调用，永远可用
+# 方式一：用模块方式调用，永远可用
 python -m cflowchart.cli motor.c -f ctrl_loop -F svg
 
 # 方式二：把 Scripts 目录加进 PATH（Windows 下形如）
 # %LOCALAPPDATA%\Programs\Python\Python313\Scripts
 ```
 
-出 SVG / PNG 需要 Graphviz（生成 DOT 和 Mermaid 不需要）：
+### 出 SVG 需要 Graphviz
+
+`-F dot` / `-F mermaid` / `-F html` / `serve` 都不需要它；只有 `-F svg` 要把 DOT 光栅化：
 
 ```bash
 winget install --id Graphviz.Graphviz -e     # Windows
@@ -189,9 +260,13 @@ brew install graphviz                        # macOS
 sudo apt install graphviz                    # Debian/Ubuntu
 ```
 
+装在默认位置但忘了勾选"加入 PATH"也能找到：程序会自己查
+`%ProgramFiles%\Graphviz\bin`、`%LOCALAPPDATA%\Programs\Graphviz\bin`、
+`/opt/homebrew/bin`、`/usr/local/bin`。
+
 > **依赖版本已锁定**：`tree-sitter==0.23.2` + `tree-sitter-c==0.23.4`。
 > 0.25 以上版本的 wheel 带一个未签名的原生扩展，在启用代码完整性策略（WDAC）的 Windows 机器上会报
-> `DLL load failed ... 应用程序控制策略已阻止此文件`。原因和排查过程见 [docs/limitations.md](docs/limitations.md)。
+> `DLL load failed ... 应用程序控制策略已阻止该文件`。原因和排查过程见 [docs/limitations.md](docs/limitations.md)。
 
 ---
 
@@ -226,6 +301,9 @@ cflowchart - -F mermaid < snippet.c
 
 # 结构自检：检查孤立节点、缺失出口等
 cflowchart motor.c -f ctrl_loop --check --stats
+
+# 装好后自检：资源、解析器、Graphviz 是否就绪
+python -m cflowchart.cli doctor
 
 # 对比两个版本：分支结构变没变
 cflowchart diff v1/ctrl.c v2/ctrl.c
@@ -329,6 +407,12 @@ C 源码
   └─ web.py         本地 HTTP 服务：POST /api/render → Mermaid + 节点行号
                     （带 baseline 时先用 diff.py 对比，把差异一起画进图里）
                     web_assets/ 前端（无框架、无构建步骤）+ 本地 Mermaid 包
+
+packaging/          分发层，不参与运行时
+  ├─ cflowchart.spec  PyInstaller onefile 配置（图标、版本信息、资源收集）
+  ├─ build.py         一次构建全部产物 + 校验归档内容
+  ├─ Dockerfile       Web UI 镜像（python:3.12-slim，非 root，健康检查）
+  └─ DEPLOY.md        部署手册：Docker / systemd / 局域网 / 安全边界
 ```
 
 核心资产是中间那层 CFG，不是画图。加新的输出格式（PlantUML、draw.io、Visio XML）只需要写一个 renderer，不碰分析代码；
@@ -360,10 +444,28 @@ pip install -e .
 python -m unittest discover -s tests -v
 ```
 
-88 个测试用例，覆盖每个容易出错的形状，以及开发中修掉的真实 bug（`goto` 之后的代码丢失、注释被当成语句、
+97 个测试用例，覆盖每个容易出错的形状，以及开发中修掉的真实 bug（`goto` 之后的代码丢失、注释被当成语句、
 Mermaid 短标签漏转义、空圆节点、case 边标签重复、暗色主题下文字失读、换了保护条件被当成改阈值），防止回归。
 
 前端没有构建步骤：改 `web_assets/app.js` 或 `app.css` 后刷新页面即可，服务每次请求都从磁盘读。
+
+### 打包发布
+
+```bash
+python packaging/build.py          # 一次出全部：exe、wheel、sdist、两个 zip、SHA256SUMS
+python packaging/build.py --only-exe
+python packaging/build.py --skip-exe
+```
+
+`dist/` 里的东西就是 Releases 页面上传的内容。两件事值得知道：
+
+- **exe 是 PyInstaller onefile**，spec 在 `packaging/cflowchart.spec`。构建脚本会解包产物，
+  确认 `web_assets`（含 3.3 MB 的 Mermaid）和两个 tree-sitter 扩展真的在里面 ——
+  少一个照样能构建成功，只在用户点下去时才炸。
+- **构建机不一定能运行自己产出的 exe**。启用了应用程序控制策略的机器会拦掉任何未签名 exe，
+  这时脚本自动改用模块方式生成随包的离线 demo，并打印一行说明，不中断构建。
+- `doctor` 子命令就是为"装完之后到底行不行"准备的，它真的去解析一段 C、真的去读一遍界面资源，
+  而不是检查文件在不在。
 
 ## 路线图
 
@@ -373,4 +475,5 @@ Mermaid 短标签漏转义、空圆节点、case 边标签重复、暗色主题�
 - [ ] VS Code 插件：右键函数直接出图
 - [x] `--diff` 模式：对比两个版本函数的控制流差异（code review 场景）
 - [x] 把 diff 接进 Web 界面（`-F html` 左右并排；`serve` 手动刷新后在图上叠加差异）
+- [x] 打包分发：Windows 单文件 exe、wheel、Docker 部署包、GitHub Release
 - [ ] 圈复杂度 / 嵌套深度报告
