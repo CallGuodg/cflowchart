@@ -1,0 +1,183 @@
+"""Command line interface."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from . import __version__
+from .cfg import build_cfg
+from .parser import FunctionInfo, list_functions, parse_function_source, parse_source
+
+FORMATS = ("dot", "svg", "mermaid", "html", "json")
+
+
+def _read_input(path: str) -> tuple[str, str]:
+    if path == "-":
+        return sys.stdin.read(), "<stdin>"
+    file_path = Path(path)
+    if not file_path.is_file():
+        raise SystemExit(f"error: no such file: {path}")
+    return file_path.read_text(encoding="utf-8", errors="replace"), str(file_path)
+
+
+def _emit(text: str, output: str | None, default_name: str) -> str:
+    if output is None:
+        return text
+    target = Path(output)
+    if target.is_dir():
+        target = target / default_name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text, encoding="utf-8")
+    return str(target)
+
+
+def _render(cfg, fmt: str, args) -> str:
+    from .render import render_dot, render_html, render_mermaid, render_svg
+
+    if fmt == "dot":
+        return render_dot(cfg, title=args.title, wrap=args.wrap, splines=args.splines)
+    if fmt == "svg":
+        return render_svg(cfg, title=args.title, wrap=args.wrap, splines=args.splines)
+    if fmt == "mermaid":
+        return render_mermaid(cfg, title=args.title, wrap=args.wrap)
+    if fmt == "html":
+        return render_html(cfg, title=args.title, wrap=args.wrap)
+    if fmt == "json":
+        return json.dumps(cfg.to_dict(), indent=2, ensure_ascii=False)
+    raise SystemExit(f"error: unknown format {fmt!r}")
+
+
+_EXT = {"dot": ".dot", "svg": ".svg", "mermaid": ".mmd", "html": ".html", "json": ".json"}
+
+
+def build_arg_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="cflowchart",
+        description="Generate a standard flowchart from a C function.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "examples:\n"
+            "  cflowchart motor.c                     # first function, DOT to stdout\n"
+            "  cflowchart motor.c -f ctrl_loop -F svg -o out/ctrl.svg\n"
+            "  cflowchart motor.c -l                  # list functions\n"
+            "  cflowchart motor.c -f isr -F html -o isr.html\n"
+            "  cflowchart - -F mermaid < snippet.c    # read from stdin\n"
+        ),
+    )
+    parser.add_argument("source", help="C file to read, or '-' for stdin")
+    parser.add_argument("-f", "--function", help="function name to analyse")
+    parser.add_argument("-i", "--index", type=int, default=0,
+                        help="positional index of the function (default: 0)")
+    parser.add_argument("-l", "--list", action="store_true",
+                        help="list function definitions and exit")
+    parser.add_argument("-a", "--all", action="store_true",
+                        help="render every function in the file (requires -o)")
+    parser.add_argument("-F", "--format", default="dot", choices=FORMATS,
+                        help="output format (default: dot)")
+    parser.add_argument("-o", "--output", help="output file or directory")
+    parser.add_argument("--title", help="diagram title")
+    parser.add_argument("--wrap", type=int, default=46,
+                        help="label wrap width in characters (default: 46)")
+    parser.add_argument("--splines", default="polyline",
+                        choices=("polyline", "ortho", "spline", "line"),
+                        help="DOT edge routing (default: polyline)")
+    parser.add_argument("--check", action="store_true",
+                        help="report structural problems in the generated graph")
+    parser.add_argument("--stats", action="store_true",
+                        help="print node and branch statistics")
+    parser.add_argument("--version", action="version", version=f"cflowchart {__version__}")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except (AttributeError, OSError):
+        pass
+
+    args = build_arg_parser().parse_args(argv)
+    source, label = _read_input(args.source)
+
+    if args.list:
+        functions = list_functions(parse_source(source))
+        if not functions:
+            print("no function definitions found", file=sys.stderr)
+            return 1
+        print(f"{'#':>3}  {'lines':>11}  signature")
+        for position, func in enumerate(functions):
+            span = f"{func.start_line}-{func.end_line}"
+            print(f"{position:>3}  {span:>11}  {func.signature}")
+        return 0
+
+    if args.all:
+        if args.output is None:
+            print("error: --all requires -o <directory>", file=sys.stderr)
+            return 2
+        out_dir = Path(args.output)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        functions = list_functions(parse_source(source))
+        if not functions:
+            print("no function definitions found", file=sys.stderr)
+            return 1
+        written = 0
+        for func in functions:
+            cfg = build_cfg(func)
+            cfg.source_file = label
+            try:
+                text = _render(cfg, args.format, args)
+            except RuntimeError as exc:
+                print(f"error: {exc}", file=sys.stderr)
+                return 1
+            path = out_dir / f"{func.name}{_EXT[args.format]}"
+            path.write_text(text, encoding="utf-8")
+            print(path)
+            written += 1
+        print(f"\n{written} diagram(s) written to {out_dir}", file=sys.stderr)
+        return 0
+
+    try:
+        info, offset, _ = parse_function_source(source, name=args.function, index=args.index)
+    except (KeyError, IndexError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+    cfg = build_cfg(info, line_offset=offset)
+    cfg.source_file = label
+
+    if args.stats:
+        stats = cfg.statistics()
+        print(
+            f"{cfg.name}: {stats['nodes']} nodes, {stats['edges']} edges, "
+            f"{stats['decisions']} branches, "
+            f"{stats.get('loop', 0)} loops, {stats.get('switch', 0)} switches",
+            file=sys.stderr,
+        )
+
+    if args.check:
+        problems = cfg.validate()
+        if problems:
+            for problem in problems:
+                print(f"warning: {problem}", file=sys.stderr)
+        else:
+            print(f"ok: {cfg.name} looks structurally sound", file=sys.stderr)
+
+    try:
+        text = _render(cfg, args.format, args)
+    except RuntimeError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+    if args.output is None:
+        sys.stdout.write(text)
+        return 0
+
+    result = _emit(text, args.output, f"{cfg.name}{_EXT[args.format]}")
+    print(result)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

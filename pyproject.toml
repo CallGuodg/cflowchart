@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cflowchart"
+version = "0.1.0"
+description = "Generate standard ISO 5807 flowcharts from C functions"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "Proprietary" }
+authors = [{ name = "Hanson" }]
+keywords = ["c", "flowchart", "control-flow-graph", "static-analysis", "embedded"]
+
+# Pinned deliberately -- see docs/limitations.md.  Do not relax these bounds
+# without re-testing on Windows hosts that run code-integrity policy.
+dependencies = [
+    "tree-sitter==0.23.2",
+    "tree-sitter-c==0.23.4",
+]
+
+[project.optional-dependencies]
+dev = ["build"]
+
+[project.scripts]
+cflowchart = "cflowchart.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+cflowchart = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

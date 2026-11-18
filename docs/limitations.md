@@ -1,0 +1,152 @@
+# 已知限制与技术决策记录
+
+这份文档记录两类内容：一是工具画不出来的东西，二是做取舍时的理由。目的是让后来接手的人不用重新踩一遍坑。
+
+---
+
+## 1. tree-sitter 版本为什么锁死在 0.23.x
+
+**现象**
+
+在启用了代码完整性策略（WDAC / AppLocker / Smart App Control）的 Windows 机器上，安装 `tree-sitter>=0.25` 后导入即失败：
+
+```
+ImportError: DLL load failed while importing _binding:
+应用程序控制策略已阻止此文件。
+```
+
+**排查过程**
+
+1. 确认策略状态：
+
+   ```powershell
+   Get-CimInstance -ClassName Win32_DeviceGuard -Namespace root\Microsoft\Windows\DeviceGuard |
+       Select-Object CodeIntegrityPolicyEnforcementStatus
+   ```
+
+   返回 `2` 表示策略已**强制执行**（0=关闭，1=仅审计）。
+
+2. 排除"所有原生扩展都被拦"的可能：另外安装 `orjson`（同样含 `.pyd`），导入完全正常。说明不是一刀切，而是针对特定二进制。
+
+3. 降级验证：`tree-sitter==0.23.2` + `tree-sitter-c==0.23.4` 导入和解析均正常。
+
+**结论**
+
+`tree-sitter` 0.25+ 的 wheel 里的 `_binding.cp3xx-win_amd64.pyd` 没有可信签名，被策略拦截。
+
+**处置**
+
+- `pyproject.toml` 中对两个包做 `==` 精确锁定。
+- 若将来必须升级，先在目标机器上跑通这条命令再改版本：
+
+  ```bash
+  python -c "from tree_sitter import Language, Parser; import tree_sitter_c; \
+             print(Parser(Language(tree_sitter_c.language())).parse(b'void f(){}').root_node.type)"
+  ```
+
+  输出 `translation_unit` 才算通过。
+
+---
+
+## 2. 只做语法解析，不做语义分析
+
+**决策**：不使用 libclang，不使用 pycparser，只走 tree-sitter 的语法树。
+
+**理由**
+
+车载电源固件的代码里有大量非标准结构，会让语义级解析器直接罢工：
+
+```c
+__interrupt void isr_adc(void)              // TI C2000
+{
+    #pragma CODE_SECTION(isr_adc, ".isr")   // TI/英飞凌
+    __attribute__((ramfunc))                // GCC
+    uint16_t raw = ADC_RESULT;              // 厂商寄存器宏
+    __asm(" NOP");                          // 内联汇编
+}
+```
+
+libclang 要求 `-I` 头文件路径齐全、所有宏有定义，缺一个就整段 AST 失败。pycparser 要求先 `cpp` 预处理，预处理完又会因为 `#pragma` 残留而崩。
+
+而流程图只需要**语句的嵌套结构**，不需要知道 `ADC_RESULT` 是什么类型。tree-sitter 遇到不认识的东西会插一个 ERROR 节点继续往下走，这对我们的需求刚好够用且更稳。
+
+**代价**
+
+看不到宏里的控制流。比如：
+
+```c
+#define CHECK(x) do { if (!(x)) goto fail; } while (0)
+```
+
+图上只有一个 `CHECK(...)` 处理框，看不到里面的 `if`。
+
+这个代价是**可以接受**的，因为 review 控制环时，宏的展开细节通常在别的地方看，流程图要的是整体骨架。
+
+---
+
+## 3. 短路求值不展开
+
+```c
+if (a && b && c) { ... }
+```
+
+严格的控制流图会拆成三个判断节点：
+
+```
+a? --T--> b? --T--> c? --T--> body
+```
+
+本工具画成单个菱形，标签是 `a && b && c`。
+
+**理由**：算法代码里 `if (vout > OVP && iout < OCP && !fault)` 这种条件极常见，拆开后菱形会排成一条长链，图宽到没法看，而信息量没有增加。
+
+---
+
+## 4. break / continue 不产生独立节点
+
+`break` 和 `continue` 被解析成一条指向汇合点的边（虚线），而不是一个写着 "break" 的矩形框。
+
+**理由**：一个 5 分支的 switch 加 5 个 break 框，图上会多 5 个零信息量的节点。
+
+**副作用**：如果 `break` 前面有条件判断，那条虚线起点是判断节点而非 break 语句本身，源行号指向条件所在行。
+
+---
+
+## 5. 无 else 的 if 需要汇合点
+
+```c
+if (a) { x = 1; }
+y = 2;
+```
+
+假分支也必须落到 `y = 2` 之前，所以会插入一个小的汇合节点（图上是一个小圆点）。
+
+这些点看起来像噪音，但删掉它们会导致图在语义上不完整 —— 假分支的边会直接悬空或错误地指向别处。
+
+---
+
+## 6. 画不出来的结构
+
+| 结构 | 表现 |
+|---|---|
+| Duff's device（`switch` 里嵌 `case` 在循环内） | 退化成一个普通 switch，控制流不准 |
+| 函数指针调用 | 当成普通处理语句，不追踪目标 |
+| `setjmp` / `longjmp` | 不可见，当成普通函数调用 |
+| 计算跳转（`goto *ptr`） | 退化成普通节点，无目标边 |
+| 宏内部的 `goto` | 不可见 |
+| C++ / C# / Rust | 不支持，只解析 C |
+
+---
+
+## 7. 图太大怎么办
+
+节点超过约 60 个时，单页图会非常宽。
+
+建议顺序：
+
+1. `--stats` 先看规模，确认是不是函数本身就该拆分
+2. 出 SVG（矢量，可无限缩放）而不是 PNG
+3. `--wrap 30` 减小标签宽度，能显著压缩图的横向尺寸
+4. 用 `-F json` 拿结构化数据，接自己的可视化
+
+如果一个大函数本身逻辑就复杂到画不清，这通常是有价值的信号 —— 该拆函数了。

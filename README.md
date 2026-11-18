@@ -1,0 +1,219 @@
+# cflowchart
+
+把 C 函数源码直接转成标准流程图。面向车载电源、充电机、电机控制这类以 C 为主、控制流复杂、且大量使用 `goto cleanup` 与状态机 `switch` 的嵌入式固件代码。
+
+```bash
+cflowchart obc_control.c -f run_protection_check -F svg -o out/protection.svg
+```
+
+不需要能编译通过，不需要头文件，不需要宏定义。丢一个 `.c` 文件进去就能出图。
+
+---
+
+## 效果
+
+**goto 统一错误处理** —— 车载代码里最常见的保护逻辑写法，三条 `goto` 汇聚到 `shutdown` 标签：
+
+![goto cleanup](docs/images/example_goto.png)
+
+**switch 状态机** —— 含空 case 的 fallthrough 连线：
+
+![switch state machine](docs/images/example_switch.png)
+
+**do-while 重试循环** —— 含 `break` 提前退出：
+
+![do-while retry](docs/images/example_do_while.png)
+
+**嵌套 if/else-if 的 PI 调节器**：
+
+![PI regulator](docs/images/example_pi_loop.png)
+
+---
+
+## 为什么不用现成工具
+
+| 工具 | 问题 |
+|---|---|
+| Doxygen + graphviz | 出的是调用图，不是函数内部流程图 |
+| cflow | 文本式调用树，不出图 |
+| 各类在线 AI 工具 | 图不可复现、结构经常出错、代码出去了 |
+| libclang 系方案 | 要求代码能完整编译；TI C2000 的 `__interrupt`、`#pragma CODE_SECTION`、英飞凌 `__attribute__` 一遇上就整段失败 |
+
+本工具用 tree-sitter 做**容错语法解析**，只取语句结构，不做语义分析：
+
+- 代码带编译器扩展 → 照样解析
+- 有未定义宏 → 无影响
+- 语法有错 → 局部跳过，其余照常出图
+
+---
+
+## 安装
+
+```bash
+git clone <this-repo>
+cd cflowchart
+pip install -e .
+```
+
+出 SVG / PNG 需要 Graphviz（生成 DOT 和 Mermaid 不需要）：
+
+```bash
+winget install --id Graphviz.Graphviz -e     # Windows
+brew install graphviz                        # macOS
+sudo apt install graphviz                    # Debian/Ubuntu
+```
+
+> **依赖版本已锁定**：`tree-sitter==0.23.2` + `tree-sitter-c==0.23.4`。
+> 0.25 以上版本的 wheel 带一个未签名的原生扩展，在启用代码完整性策略（WDAC）的 Windows 机器上会报
+> `DLL load failed ... 应用程序控制策略已阻止此文件`。原因和排查过程见 [docs/limitations.md](docs/limitations.md)。
+
+---
+
+## 用法
+
+### 命令行
+
+```bash
+# 列出文件里所有函数
+cflowchart motor.c -l
+
+# 默认输出 DOT 到 stdout
+cflowchart motor.c
+
+# 指定函数，出 SVG
+cflowchart motor.c -f ctrl_loop -F svg -o ctrl.svg
+
+# 出可交互的网页（内嵌 Mermaid，双击即看）
+cflowchart motor.c -f isr_adc -F html -o isr.html
+
+# 整个文件所有函数批量出图
+cflowchart motor.c -a -F svg -o out/
+
+# 直接分析粘贴的代码片段
+cflowchart - -F mermaid < snippet.c
+
+# 结构自检：检查孤立节点、缺失出口等
+cflowchart motor.c -f ctrl_loop --check --stats
+```
+
+| 参数 | 说明 |
+|---|---|
+| `-f, --function` | 目标函数名 |
+| `-i, --index` | 按序号选择函数，默认 0 |
+| `-l, --list` | 列出所有函数定义 |
+| `-a, --all` | 全部函数批量出图（需配合 `-o`） |
+| `-F, --format` | `dot` / `svg` / `mermaid` / `html` / `json` |
+| `-o, --output` | 输出文件或目录 |
+| `--check` | 报告图结构问题 |
+| `--stats` | 打印节点和分支统计 |
+| `--wrap` | 标签换行宽度 |
+| `--splines` | 连线走线方式，默认 `polyline` |
+
+### Python API
+
+```python
+from cflowchart import flowchart, render_dot, render_svg
+
+cfg = flowchart(open("motor.c").read(), function="ctrl_loop")
+
+print(cfg.statistics())
+# {'nodes': 28, 'edges': 32, 'decisions': 6, 'loop': 2, ...}
+
+# 每个节点都带源码行号，可回跳定位
+for node in cfg.nodes:
+    print(node.start_line, node.kind.value, node.label)
+
+open("ctrl.dot", "w").write(render_dot(cfg))
+```
+
+---
+
+## 支持的控制流
+
+| 结构 | 状态 | 备注 |
+|---|---|---|
+| `if` / `else if` / `else` | ✅ | 带 T/F 分支标签 |
+| `for` | ✅ | 初始化、条件、步进分离 |
+| `while` | ✅ | 回边正确 |
+| `do-while` | ✅ | 条件在循环体之后 |
+| `switch` / `case` / `default` | ✅ | **含空 case 的 fallthrough** |
+| `break` / `continue` | ✅ | 正确绑定到最近的循环或 switch |
+| `goto` / 标签 | ✅ | 支持前向与后向跳转，多 goto 汇聚 |
+| `return` | ✅ | 多个 return 共用一个出口 |
+| 嵌套组合 | ✅ | break 在 switch 内不误连到外层循环 |
+| 注释 | ✅ | 自动忽略，不产生节点 |
+| 裸语句块 | ✅ | 只粘贴函数体也能出图 |
+| 编译器扩展关键字 | ✅ | 容错跳过 |
+
+---
+
+## 设计取舍
+
+这几条是刻意的决定，不是没做完：
+
+**1. 宏不展开。**
+`duty = MAX(a, b);` 在图上就是一个"调用 MAX"的处理框，而不会展开成三元表达式。
+理由：工程师 review 控制环时，需要的粒度就是"调用了 MAX"，展开反而不可读。
+
+**2. 短路求值不拆分。**
+`if (a && b && c)` 画成一个菱形显示完整条件，不是三个嵌套菱形。
+严格 CFG 会拆成三个判断节点，但那样的图没法看。
+
+**3. `break` / `continue` 不单独画节点。**
+直接从分支边缘连到汇合点（虚线），避免图上多出一堆只写 `break` 的框。
+
+**4. 无 `else` 的 `if` 会有一个小圆点汇合节点。**
+这是结构正确的必要条件 —— 假分支总得有个落点。它很小，不抢视觉。
+
+**5. 默认 `polyline` 走线，不是 `ortho`。**
+正交走线看起来更"工程"，但实测标签会被推到空白处、线段会穿过方框。`--splines ortho` 可切回。
+
+---
+
+## 架构
+
+```
+C 源码
+  │
+  ├─ parser.py      tree-sitter 解析，定位函数定义
+  │                   ↓
+  ├─ ir.py          CFG 数据模型（Node / Edge，每个节点带源码行号）
+  │                   ↓
+  ├─ cfg.py         AST → CFG 递归下降构建
+  │                   · break/continue 延迟解析（目标节点尚未创建）
+  │                   · goto 目标预扫描（支持前向跳转）
+  │                   ↓
+  └─ render/        dot.py / mermaid.py
+```
+
+核心资产是中间那层 CFG，不是画图。加新的输出格式（PlantUML、draw.io、Visio XML）只需要写一个 renderer，不碰分析代码。
+
+---
+
+## 已知限制
+
+- **不展开宏**，所以 `#define` 里的控制流不可见。
+- **`goto` 标签只在同一函数内解析**，跨函数自然不支持（C 也不允许）。
+- **`switch` 里嵌套 `case` 在 `if` 内部**（Duff's device 之类）会退化处理。
+- **函数指针调用、内联汇编**当作普通处理语句。
+- **超长函数**（几百个节点）出的图会很宽，建议先用 `--stats` 看规模。
+- 复杂图建议出 SVG 后在看图工具里缩放，而不是 PNG。
+
+---
+
+## 开发
+
+```bash
+pip install -e .
+python -m unittest discover -s tests -v
+```
+
+测试覆盖了每个容易出错的形状，包括已经修掉的两个真实 bug（`goto` 之后的代码丢失、注释被当成语句），防止回归。
+
+## 路线图
+
+- [ ] 多函数联合视图（调用链 + 内部控制流）
+- [ ] 交互式 HTML：点节点跳源码、按路径高亮
+- [ ] VS Code 插件：右键函数直接出图
+- [ ] `--diff` 模式：对比两个版本函数的控制流差异（code review 场景）
+- [ ] 圈复杂度 / 嵌套深度报告
