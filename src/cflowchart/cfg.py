@@ -72,6 +72,10 @@ class CFGBuilder:
     # -- public entry point ----------------------------------------------
     def build(self, func: FunctionInfo) -> CFG:
         self.cfg.name = func.name
+        # Same offset arithmetic the nodes use: a snippet is parsed with filler
+        # lines in front so that reported line numbers match the real file.
+        self.cfg.start_line = max(func.start_line - self.line_offset, 1)
+        self.cfg.end_line = max(func.end_line - self.line_offset, 1)
         body = func.node.child_by_field_name("body")
 
         entry = self._new(NodeKind.ENTRY, func.signature, func.node)

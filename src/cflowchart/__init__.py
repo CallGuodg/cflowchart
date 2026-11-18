@@ -11,11 +11,12 @@ Quick start::
 from __future__ import annotations
 
 from .cfg import CFGBuilder, build_cfg
+from .diff import DiffResult, diff_cfgs, render_diff_text
 from .ir import CFG, Edge, EdgeKind, Node, NodeKind
 from .parser import FunctionInfo, list_functions, parse_function_source, parse_source
 from .render import render_dot, render_html, render_mermaid, render_svg
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 __all__ = [
     "CFG",
@@ -25,11 +26,14 @@ __all__ = [
     "EdgeKind",
     "FunctionInfo",
     "CFGBuilder",
+    "DiffResult",
     "build_cfg",
+    "diff_cfgs",
     "flowchart",
     "list_functions",
     "parse_source",
     "parse_function_source",
+    "render_diff_text",
     "render_dot",
     "render_svg",
     "render_mermaid",

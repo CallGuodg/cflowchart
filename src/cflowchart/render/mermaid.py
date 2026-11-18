@@ -66,8 +66,30 @@ def _node_decl(node, wrap: int) -> str:
     return f'    {nid}["{text}"]'
 
 
-def render_mermaid(cfg: CFG, title: str | None = None, wrap: int = 46, style: bool = True) -> str:
-    """Render the CFG as a Mermaid ``flowchart`` definition."""
+# Highlight classes used by the diff renderer.  Each one restates `color`
+# for the same reason the ordinary classes do: a dark Mermaid theme would
+# otherwise paint light text onto the pale fill.
+_HIGHLIGHT = {
+    "added": "fill:#dcfce7,stroke:#15803d,stroke-width:2.2px",
+    "removed": "fill:#fee2e2,stroke:#b91c1c,stroke-width:2.2px",
+    "changed": "fill:#fde68a,stroke:#b45309,stroke-width:2.2px",
+    "flow": "fill:#dbeafe,stroke:#1d4ed8,stroke-width:2.2px",
+}
+
+
+def render_mermaid(
+    cfg: CFG,
+    title: str | None = None,
+    wrap: int = 46,
+    style: bool = True,
+    highlight: dict[str, list[int]] | None = None,
+) -> str:
+    """Render the CFG as a Mermaid ``flowchart`` definition.
+
+    ``highlight`` marks nodes that a caller wants called out (the diff view
+    uses ``added`` / ``changed`` / ``flow``); highlighted nodes lose their
+    ordinary kind class so the two colours never fight over the same node.
+    """
     direction = "TD"
     lines = [f"flowchart {direction}"]
 
@@ -99,7 +121,16 @@ def render_mermaid(cfg: CFG, title: str | None = None, wrap: int = 46, style: bo
         lines.append(f"    classDef io fill:#ede9fe,stroke:#6d28d9,stroke-width:1px,{ink}")
 
         buckets: dict[str, list[str]] = {}
+        marked: dict[int, str] = {}
+        for status, ids in (highlight or {}).items():
+            if status not in _HIGHLIGHT:
+                continue
+            for node_id in ids:
+                marked[node_id] = status
+
         for node in cfg.nodes:
+            if node.id in marked:
+                continue
             css = {
                 NodeKind.ENTRY: "entry",
                 NodeKind.EXIT: "exitn",
@@ -114,6 +145,13 @@ def render_mermaid(cfg: CFG, title: str | None = None, wrap: int = 46, style: bo
                 buckets.setdefault(css, []).append(f"n{node.id}")
         for css, ids in buckets.items():
             lines.append(f"    class {','.join(ids)} {css}")
+
+        for status, spec in _HIGHLIGHT.items():
+            ids = [f"n{i}" for i, s in marked.items() if s == status]
+            if not ids:
+                continue
+            lines.append(f"    classDef d{status} {spec},color:#1f2937")
+            lines.append(f"    class {','.join(ids)} d{status}")
 
     if title:
         lines.insert(0, f"---\ntitle: {title}\n---")

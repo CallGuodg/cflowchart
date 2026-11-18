@@ -12,6 +12,7 @@ from .cfg import build_cfg
 from .parser import FunctionInfo, list_functions, parse_function_source, parse_source
 
 FORMATS = ("dot", "svg", "mermaid", "html", "json")
+DIFF_FORMATS = ("text", "json", "mermaid", "dot", "svg", "html")
 
 
 def _read_input(path: str) -> tuple[str, str]:
@@ -55,7 +56,8 @@ def _render(cfg, fmt: str, args) -> str:
     raise SystemExit(f"error: unknown format {fmt!r}")
 
 
-_EXT = {"dot": ".dot", "svg": ".svg", "mermaid": ".mmd", "html": ".html", "json": ".json"}
+_EXT = {"dot": ".dot", "svg": ".svg", "mermaid": ".mmd", "html": ".html",
+        "json": ".json", "text": ".diff"}
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -72,6 +74,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
             "  cflowchart motor.c -f isr -F html --inline-mermaid -o isr.html\n"
             "  cflowchart - -F mermaid < snippet.c    # read from stdin\n"
             "  cflowchart serve                       # live editor in the browser\n"
+            "  cflowchart diff old.c new.c            # did the branches change?\n"
         ),
     )
     parser.add_argument("source", help="C file to read, or '-' for stdin")
@@ -100,6 +103,102 @@ def build_arg_parser() -> argparse.ArgumentParser:
                         help="print node and branch statistics")
     parser.add_argument("--version", action="version", version=f"cflowchart {__version__}")
     return parser
+
+
+def _load_cfg(source: str, label: str, function: str | None):
+    info, offset, _ = parse_function_source(source, name=function)
+    cfg = build_cfg(info, line_offset=offset)
+    cfg.source_file = label
+    return cfg
+
+
+def _diff(argv: list[str]) -> int:
+    """Entry point for ``cflowchart diff`` -- compare two revisions of a function."""
+    from .diff import diff_cfgs, render_diff_text
+    from .render import (
+        render_diff_dot,
+        render_diff_html,
+        render_diff_mermaid,
+        render_diff_svg,
+    )
+
+    parser = argparse.ArgumentParser(
+        prog="cflowchart diff",
+        description="Compare two versions of a C function as control-flow graphs.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "examples:\n"
+            "  cflowchart diff old.c new.c                    # text report\n"
+            "  cflowchart diff v1/ctrl.c v2/ctrl.c -f loop    # pick the function\n"
+            "  cflowchart diff old.c new.c -F html -o d.html  # side-by-side view\n"
+            "  git show HEAD~1:motor.c > /tmp/old.c && "
+            "cflowchart diff /tmp/old.c motor.c --fail-on flow\n"
+        ),
+    )
+    parser.add_argument("old", help="previous version of the C file, or '-' for stdin")
+    parser.add_argument("new", help="current version of the C file, or '-' for stdin")
+    parser.add_argument("-f", "--function", help="function to compare (default: first of the new file)")
+    parser.add_argument("-F", "--format", default="text", choices=DIFF_FORMATS,
+                        help="output format (default: text)")
+    parser.add_argument("-o", "--output", help="output file")
+    parser.add_argument("--wrap", type=int, default=46,
+                        help="label wrap width in characters (default: 46)")
+    parser.add_argument("--splines", default="polyline",
+                        choices=("polyline", "ortho", "spline", "line"),
+                        help="DOT edge routing (default: polyline)")
+    parser.add_argument("--inline-mermaid", action="store_true",
+                        help="embed the Mermaid bundle in -F html output (~3.3 MB)")
+    parser.add_argument("--fail-on", choices=("none", "change", "flow"), default="none",
+                        help="exit 1 when the diff is non-empty: 'change' for any "
+                             "difference, 'flow' only when the branch structure moved")
+    args = parser.parse_args(argv)
+
+    if args.old == "-" and args.new == "-":
+        print("error: only one side can be read from stdin", file=sys.stderr)
+        return 2
+
+    old_source, old_label = _read_input(args.old)
+    new_source, new_label = _read_input(args.new)
+
+    try:
+        new_cfg = _load_cfg(new_source, new_label, args.function)
+        old_cfg = _load_cfg(old_source, old_label, args.function or new_cfg.name)
+    except (KeyError, IndexError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        if args.function is None:
+            print("hint: name the function explicitly with -f", file=sys.stderr)
+        return 2
+
+    result = diff_cfgs(old_cfg, new_cfg)
+
+    try:
+        if args.format == "text":
+            text = render_diff_text(result)
+        elif args.format == "json":
+            text = json.dumps(result.to_dict(), indent=2, ensure_ascii=False)
+        elif args.format == "mermaid":
+            text = render_diff_mermaid(result, wrap=args.wrap)
+        elif args.format == "dot":
+            text = render_diff_dot(result, wrap=args.wrap, splines=args.splines)
+        elif args.format == "svg":
+            text = render_diff_svg(result, wrap=args.wrap, splines=args.splines)
+        else:
+            text = render_diff_html(result, wrap=args.wrap,
+                                    inline_mermaid=args.inline_mermaid)
+    except RuntimeError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+    if args.output is None:
+        sys.stdout.write(text)
+    else:
+        print(_emit(text, args.output, f"{new_cfg.name}{_EXT[args.format]}"))
+
+    if args.fail_on == "change" and result.changed:
+        return 1
+    if args.fail_on == "flow" and result.structure_changed:
+        return 1
+    return 0
 
 
 def _serve(argv: list[str]) -> int:
@@ -136,6 +235,8 @@ def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == "serve":
         return _serve(argv[1:])
+    if argv and argv[0] == "diff":
+        return _diff(argv[1:])
 
     args = build_arg_parser().parse_args(argv)
     source, label = _read_input(args.source)

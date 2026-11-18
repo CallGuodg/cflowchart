@@ -97,7 +97,19 @@ def _wrap(text: str, width: int) -> str:
     return "\n".join(folded)
 
 
-def _node_attrs(node, wrap: int) -> str:
+# Diff highlighting: a matched node that changed gets a warm border, an added
+# one a green border, and a decision whose branches moved a blue one.  The fill
+# is replaced as well so the colours read at a glance in a black-and-white
+# printout of a review packet.
+_HIGHLIGHT = {
+    "added": ("#dcfce7", "#15803d"),
+    "removed": ("#fee2e2", "#b91c1c"),
+    "changed": ("#fde68a", "#b45309"),
+    "flow": ("#dbeafe", "#1d4ed8"),
+}
+
+
+def _node_attrs(node, wrap: int, highlight: str | None = None) -> str:
     shape = _SHAPE.get(node.kind, "box")
     attrs = [f'shape={shape}']
 
@@ -116,7 +128,10 @@ def _node_attrs(node, wrap: int) -> str:
     attrs.append(f'label="{_esc(label)}"')
 
     fill = _FILL.get(node.kind)
-    if fill:
+    if highlight and highlight in _HIGHLIGHT:
+        fill, stroke = _HIGHLIGHT[highlight]
+        attrs += ["style=filled", f'fillcolor="{fill}"', f'color="{stroke}"', "penwidth=2.2"]
+    elif fill:
         style = "filled"
         if node.kind in (NodeKind.ENTRY, NodeKind.EXIT):
             style = "rounded,filled"
@@ -159,9 +174,20 @@ def render_dot(
     title: str | None = None,
     wrap: int = 46,
     splines: str = "polyline",
+    highlight: dict[str, list[int]] | None = None,
 ) -> str:
-    """Render the CFG as Graphviz DOT source."""
+    """Render the CFG as Graphviz DOT source.
+
+    ``highlight`` maps a status (``added`` / ``changed`` / ``flow``) to node
+    ids that should stand out; the diff view is the only caller.
+    """
     graph_name = _esc(title or cfg.name or "cfg")
+    marks: dict[int, str] = {}
+    for status, ids in (highlight or {}).items():
+        if status in _HIGHLIGHT:
+            for node_id in ids:
+                marks[node_id] = status
+
     lines = [
         f'digraph "{graph_name}" {{',
         '  graph [rankdir=TB,',
@@ -176,7 +202,7 @@ def render_dot(
     ]
 
     for node in cfg.nodes:
-        lines.append(f'  n{node.id} [{_node_attrs(node, wrap)}];')
+        lines.append(f'  n{node.id} [{_node_attrs(node, wrap, marks.get(node.id))}];')
 
     lines.append("")
     for edge in cfg.edges:
@@ -186,13 +212,8 @@ def render_dot(
     return "\n".join(lines) + "\n"
 
 
-def render_svg(
-    cfg: CFG,
-    title: str | None = None,
-    wrap: int = 46,
-    splines: str = "polyline",
-) -> str:
-    """Render to SVG by shelling out to the ``dot`` binary.
+def dot_to_svg(source: str) -> str:
+    """Run Graphviz over DOT source.
 
     Raises :class:`RuntimeError` with install instructions when Graphviz is
     missing, rather than silently producing nothing.
@@ -210,7 +231,6 @@ def render_svg(
             "Meanwhile `--format dot` and `--format mermaid` work without it."
         )
 
-    source = render_dot(cfg, title=title, wrap=wrap, splines=splines)
     result = subprocess.run(
         [dot_binary, "-Tsvg"],
         input=source.encode("utf-8"),
@@ -220,3 +240,14 @@ def render_svg(
     if result.returncode != 0:
         raise RuntimeError(f"dot failed: {result.stderr.decode('utf-8', 'replace')}")
     return result.stdout.decode("utf-8")
+
+
+def render_svg(
+    cfg: CFG,
+    title: str | None = None,
+    wrap: int = 46,
+    splines: str = "polyline",
+    highlight: dict[str, list[int]] | None = None,
+) -> str:
+    """Render to SVG by shelling out to the ``dot`` binary."""
+    return dot_to_svg(render_dot(cfg, title=title, wrap=wrap, splines=splines, highlight=highlight))
