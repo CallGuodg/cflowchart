@@ -145,6 +145,28 @@ int f(int x)
         self.assertNotIn(ADDED, buckets)
         self.assertNotIn(REMOVED, buckets)
 
+    def test_replaced_condition_is_a_swap_not_a_text_edit(self):
+        # Two unrelated conditions sharing `> x.0f` score 0.54: pairing them
+        # would report "the branch condition changed" and hide that one
+        # protection branch was dropped and another invented.
+        old = "int f(int x){ if (y > 3) { a(); } return 0; }"
+        new = "int f(int x){ if (z > 7) { c(); } return 0; }"
+        result = compare(old, new)
+        buckets = statuses(result)
+        self.assertNotIn("y > 3", [n.label for n in buckets[CHANGED]])
+        self.assertEqual([n.label for n in buckets[REMOVED]], ["y > 3"])
+        self.assertEqual([n.label for n in buckets[ADDED]], ["z > 7"])
+        self.assertTrue(result.structure_changed)
+
+    def test_retuned_threshold_still_pairs(self):
+        old = "int f(int x){ if (vout > 48.0f) { trip(); } return 0; }"
+        new = "int f(int x){ if (vout > 46.0f) { trip(); } return 0; }"
+        result = compare(old, new)
+        buckets = statuses(result)
+        self.assertEqual(len(buckets[CHANGED]), 1)
+        self.assertNotIn(ADDED, buckets)
+        self.assertFalse(result.structure_changed)
+
     def test_renamed_function_does_not_crash(self):
         result = compare(BASE, BASE.replace("int f(", "int g("))
         self.assertTrue(result.changed)

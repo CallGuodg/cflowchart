@@ -289,6 +289,21 @@ def _similarity(left: Node, right: Node) -> float:
     ).ratio()
 
 
+def _pair_threshold(node: Node) -> float:
+    """How similar two statements must be to count as "this became that".
+
+    Conditions get a stricter bar than ordinary statements.  Short conditions
+    share a lot of syntax -- ``ilimit > 30.0f`` and ``vout > 52.0f`` agree on
+    ``>) 3`` and ``.0f`` and score 0.54 -- so the loose bar pairs a *dropped*
+    protection branch with an *unrelated new* one and reports it as a text
+    edit.  That is the one mistake this report exists to prevent: the graph
+    shape is identical, and only the pairing hides that a branch was swapped.
+    A genuinely retuned threshold keeps almost every character (0.92 and up),
+    so it still pairs.
+    """
+    return 0.7 if node.kind in BRANCHING else 0.5
+
+
 def _pair_block(
     old: CFG,
     new: CFG,
@@ -314,7 +329,7 @@ def _pair_block(
             if old_seq[i].kind is not new_seq[j].kind:
                 continue
             score = _similarity(old_seq[i], new_seq[j])
-            if score >= 0.5:
+            if score >= _pair_threshold(old_seq[i]):
                 candidates.append((score, i, j))
     candidates.sort(key=lambda item: (-item[0], item[1], item[2]))
 
