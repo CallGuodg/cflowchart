@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cflowchart · C 函数流程图</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="mark">◇</span>
+    <strong>cflowchart</strong>
+    <span class="sub">C 函数 → 标准流程图</span>
+  </div>
+  <div class="tools">
+    <label class="ctl">
+      <span>函数</span>
+      <select id="funcSelect" title="文件中存在多个函数时在这里切换"></select>
+    </label>
+    <label class="ctl narrow" title="节点标签的换行宽度">
+      <span>宽度</span>
+      <input id="wrapInput" type="number" min="16" max="120" step="2" value="46">
+    </label>
+    <button id="btnDemo" class="btn">载入示例</button>
+    <button id="btnMermaid" class="btn">Mermaid</button>
+    <button id="btnSvg" class="btn">SVG</button>
+    <button id="btnTheme" class="btn icon" title="切换明暗主题">◐</button>
+  </div>
+</header>
+
+<main class="workspace" id="workspace">
+  <section class="pane code-pane">
+    <div class="pane-head">
+      <span class="pane-title">源代码</span>
+      <span class="meta" id="codeMeta">0 行</span>
+      <span class="grow"></span>
+      <button id="btnClear" class="btn tiny">清空</button>
+    </div>
+    <div class="editor">
+      <div class="gutter"><div class="gutter-inner" id="gutterInner"></div></div>
+      <div class="code-area">
+        <pre class="layer" id="highlight" aria-hidden="true"></pre>
+        <textarea id="code" spellcheck="false" wrap="off" autocomplete="off"
+                  autocorrect="off" autocapitalize="off"
+                  aria-label="C 源代码"></textarea>
+      </div>
+    </div>
+  </section>
+
+  <div class="splitter" id="splitter" role="separator" aria-orientation="vertical"
+       title="拖动调整左右宽度"></div>
+
+  <section class="pane flow-pane">
+    <div class="pane-head">
+      <span class="pane-title">流程图</span>
+      <span class="meta" id="flowMeta">—</span>
+      <span class="grow"></span>
+      <button id="btnZoomOut" class="btn tiny" title="缩小">−</button>
+      <span class="zoom" id="zoomLabel">100%</span>
+      <button id="btnZoomIn" class="btn tiny" title="放大">+</button>
+      <button id="btnFit" class="btn tiny" title="缩放到适合窗口">适应</button>
+    </div>
+    <div class="viewport" id="viewport">
+      <div class="canvas" id="canvas"></div>
+      <div class="pan-hint" id="panHint">图较大，可拖动查看 · 点「适应」缩放</div>
+      <div class="placeholder" id="placeholder">
+        <p>在左侧输入或粘贴 C 代码，流程图会随之更新。</p>
+        <p class="hint">支持 switch 穿透、goto 清理、do-while 等结构。</p>
+      </div>
+    </div>
+    <div class="statusbar">
+      <span class="dot idle" id="statusDot"></span>
+      <span id="statusText">就绪</span>
+      <span class="grow"></span>
+      <span class="timing" id="timing"></span>
+    </div>
+  </section>
+</main>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer-head">
+    <strong>Mermaid 源码</strong>
+    <span class="grow"></span>
+    <button id="btnCopyMermaid" class="btn tiny">复制</button>
+    <button id="btnCloseDrawer" class="btn tiny">关闭</button>
+  </div>
+  <pre id="mermaidText"></pre>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="/vendor/mermaid.min.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

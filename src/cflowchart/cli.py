@@ -44,7 +44,12 @@ def _render(cfg, fmt: str, args) -> str:
     if fmt == "mermaid":
         return render_mermaid(cfg, title=args.title, wrap=args.wrap)
     if fmt == "html":
-        return render_html(cfg, title=args.title, wrap=args.wrap)
+        return render_html(
+            cfg,
+            title=args.title,
+            wrap=args.wrap,
+            inline_mermaid=getattr(args, "inline_mermaid", False),
+        )
     if fmt == "json":
         return json.dumps(cfg.to_dict(), indent=2, ensure_ascii=False)
     raise SystemExit(f"error: unknown format {fmt!r}")
@@ -64,7 +69,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
             "  cflowchart motor.c -f ctrl_loop -F svg -o out/ctrl.svg\n"
             "  cflowchart motor.c -l                  # list functions\n"
             "  cflowchart motor.c -f isr -F html -o isr.html\n"
+            "  cflowchart motor.c -f isr -F html --inline-mermaid -o isr.html\n"
             "  cflowchart - -F mermaid < snippet.c    # read from stdin\n"
+            "  cflowchart serve                       # live editor in the browser\n"
         ),
     )
     parser.add_argument("source", help="C file to read, or '-' for stdin")
@@ -84,6 +91,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--splines", default="polyline",
                         choices=("polyline", "ortho", "spline", "line"),
                         help="DOT edge routing (default: polyline)")
+    parser.add_argument("--inline-mermaid", action="store_true",
+                        help="embed the Mermaid bundle in -F html output so the "
+                             "page renders with no network access (~3.3 MB)")
     parser.add_argument("--check", action="store_true",
                         help="report structural problems in the generated graph")
     parser.add_argument("--stats", action="store_true",
@@ -92,11 +102,40 @@ def build_arg_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _serve(argv: list[str]) -> int:
+    """Entry point for ``cflowchart serve``."""
+    from .web import serve
+
+    parser = argparse.ArgumentParser(
+        prog="cflowchart serve",
+        description="Open the live editor: type C on the left, watch the flowchart.",
+    )
+    parser.add_argument("-p", "--port", type=int, default=8765,
+                        help="port to listen on (default: 8765; the next free port is used if taken)")
+    parser.add_argument("--host", default="127.0.0.1",
+                        help="interface to bind (default: 127.0.0.1, loopback only)")
+    parser.add_argument("--no-browser", action="store_true",
+                        help="do not open a browser window")
+    parser.add_argument("-q", "--quiet", action="store_true",
+                        help="suppress per-request logging")
+    args = parser.parse_args(argv)
+    return serve(
+        host=args.host,
+        port=args.port,
+        open_browser=not args.no_browser,
+        quiet=args.quiet,
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     try:
         sys.stdout.reconfigure(encoding="utf-8")
     except (AttributeError, OSError):
         pass
+
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "serve":
+        return _serve(argv[1:])
 
     args = build_arg_parser().parse_args(argv)
     source, label = _read_input(args.source)

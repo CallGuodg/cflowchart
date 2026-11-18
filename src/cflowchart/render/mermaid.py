@@ -6,6 +6,9 @@ Feishu or a GitLab wiki and it renders without installing anything.
 
 from __future__ import annotations
 
+import html
+from pathlib import Path
+
 from ..ir import CFG, EdgeKind, NodeKind
 
 _DASHED = {EdgeKind.BREAK, EdgeKind.CONTINUE, EdgeKind.FALLTHROUGH, EdgeKind.GOTO}
@@ -74,19 +77,26 @@ def render_mermaid(cfg: CFG, title: str | None = None, wrap: int = 46, style: bo
     lines.append("")
     for edge in cfg.edges:
         arrow = "-.->" if edge.kind in _DASHED else "-->"
-        if edge.label:
-            lines.append(f'    n{edge.src} {arrow}|"{_escape(edge.label)}"| n{edge.dst}')
+        # The CASE node already carries the selector value in its own box, so
+        # repeating it on the incoming edge just doubles every case label.
+        label = None if edge.kind is EdgeKind.CASE else edge.label
+        if label:
+            lines.append(f'    n{edge.src} {arrow}|"{_escape(label)}"| n{edge.dst}')
         else:
             lines.append(f"    n{edge.src} {arrow} n{edge.dst}")
 
     if style:
         lines.append("")
-        lines.append("    classDef entry fill:#dbeafe,stroke:#374151,stroke-width:1px")
-        lines.append("    classDef exitn fill:#e5e7eb,stroke:#374151,stroke-width:1px")
-        lines.append("    classDef proc fill:#ffffff,stroke:#374151,stroke-width:1px")
-        lines.append("    classDef dec fill:#fef3c7,stroke:#b45309,stroke-width:1px")
-        lines.append("    classDef sw fill:#dcfce7,stroke:#15803d,stroke-width:1px")
-        lines.append("    classDef io fill:#ede9fe,stroke:#6d28d9,stroke-width:1px")
+        # `color` is set explicitly on every class: the fills are pale on
+        # purpose, so a dark Mermaid theme (which switches label text to #ccc)
+        # must not repaint the text light-on-light and make labels disappear.
+        ink = "color:#1f2937"
+        lines.append(f"    classDef entry fill:#dbeafe,stroke:#374151,stroke-width:1px,{ink}")
+        lines.append(f"    classDef exitn fill:#e5e7eb,stroke:#374151,stroke-width:1px,{ink}")
+        lines.append(f"    classDef proc fill:#ffffff,stroke:#374151,stroke-width:1px,{ink}")
+        lines.append(f"    classDef dec fill:#fef3c7,stroke:#b45309,stroke-width:1px,{ink}")
+        lines.append(f"    classDef sw fill:#dcfce7,stroke:#15803d,stroke-width:1px,{ink}")
+        lines.append(f"    classDef io fill:#ede9fe,stroke:#6d28d9,stroke-width:1px,{ink}")
 
         buckets: dict[str, list[str]] = {}
         for node in cfg.nodes:
@@ -115,47 +125,108 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>{title}</title>
+<title>@@TITLE@@</title>
 <style>
-  html, body {{ margin: 0; padding: 0; background: #fbfbfd; }}
-  body {{ font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }}
-  header {{ padding: 14px 22px; border-bottom: 1px solid #e5e7eb; background: #fff;
-            display: flex; align-items: baseline; gap: 12px; }}
-  header h1 {{ font-size: 15px; margin: 0; font-weight: 600; color: #111827; }}
-  header span {{ font-size: 12px; color: #6b7280; }}
-  #canvas {{ padding: 24px; overflow: auto; text-align: center; }}
-  .hint {{ color: #9ca3af; font-size: 12px; padding: 40px; }}
+  html, body { margin: 0; padding: 0; background: #fbfbfd; }
+  body { font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+  header { padding: 14px 22px; border-bottom: 1px solid #e5e7eb; background: #fff;
+           display: flex; align-items: baseline; gap: 12px; }
+  header h1 { font-size: 15px; margin: 0; font-weight: 600; color: #111827; }
+  header span { font-size: 12px; color: #6b7280; }
+  #canvas { padding: 24px; overflow: auto; text-align: center; }
+  .hint { color: #9ca3af; font-size: 12px; padding: 40px; }
 </style>
 </head>
 <body>
 <header>
-  <h1>{title}</h1>
-  <span>{stats}</span>
+  <h1>@@TITLE@@</h1>
+  <span>@@SUMMARY@@</span>
 </header>
 <div id="canvas"><div class="mermaid">
-{diagram}
+@@DIAGRAM@@
 </div></div>
-<script type="module">
-  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
-  mermaid.initialize({{ startOnLoad: true, theme: 'neutral',
-    flowchart: {{ curve: 'linear', nodeSpacing: 40, rankSpacing: 45 }} }});
-</script>
+@@BOOTSTRAP@@
 <noscript><div class="hint">Enable JavaScript to render the diagram.</div></noscript>
 </body>
 </html>
 """
 
+# The template is filled by token replacement rather than str.format: the
+# optional inlined Mermaid bundle is ~3.3 MB of JavaScript, and every brace in
+# it would have to be doubled to survive .format().
+_CDN_BOOTSTRAP = """<script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+  mermaid.initialize({
+    startOnLoad: false,
+    theme: 'neutral',
+    flowchart: { curve: 'linear', nodeSpacing: 40, rankSpacing: 45 }
+  });
+  await mermaid.run({ querySelector: '.mermaid' });
+</script>"""
 
-def render_html(cfg: CFG, title: str | None = None, wrap: int = 46) -> str:
-    """Render a standalone HTML page that draws the diagram with Mermaid.js."""
+_INLINE_BOOTSTRAP = """<script>@@MERMAID_JS@@</script>
+<script>
+  mermaid.initialize({
+    startOnLoad: false,
+    theme: 'neutral',
+    flowchart: { curve: 'linear', nodeSpacing: 40, rankSpacing: 45 }
+  });
+  mermaid.run({ querySelector: '.mermaid' });
+</script>"""
+
+_VENDOR_JS = Path(__file__).resolve().parent.parent / "web_assets" / "mermaid.min.js"
+
+
+def mermaid_js_available() -> bool:
+    """True when the Mermaid bundle is vendored locally (offline mode usable)."""
+    return _VENDOR_JS.is_file()
+
+
+def _load_mermaid_js() -> str:
+    if not _VENDOR_JS.is_file():
+        raise RuntimeError(
+            "the vendored Mermaid bundle is missing: "
+            f"{_VENDOR_JS}\n"
+            "--inline-mermaid needs it to produce a page that works without "
+            "network access.  Restore it with:\n"
+            "  curl -L -o "
+            f'"{_VENDOR_JS}" '
+            "https://cdn.jsdelivr.net/npm/mermaid@10.9.8/dist/mermaid.min.js"
+        )
+    return _VENDOR_JS.read_text(encoding="utf-8")
+
+
+def render_html(
+    cfg: CFG,
+    title: str | None = None,
+    wrap: int = 46,
+    inline_mermaid: bool = False,
+    mermaid_js: str | None = None,
+) -> str:
+    """Render a standalone HTML page that draws the diagram with Mermaid.js.
+
+    By default the page imports Mermaid from a CDN, which keeps the file small
+    but leaves it blank on an air-gapped machine.  ``inline_mermaid`` embeds
+    the bundle instead so the page renders with no network at all; the cost is
+    a ~3.3 MB file.
+    """
     stats = cfg.statistics()
     summary = (
         f"{stats.get('nodes', 0)} nodes · {stats.get('edges', 0)} edges · "
         f"{stats.get('decisions', 0)} branches"
     )
     diagram = render_mermaid(cfg, wrap=wrap, style=True)
-    return _HTML_TEMPLATE.format(
-        title=title or cfg.name or "control flow",
-        stats=summary,
-        diagram=diagram,
+    page_title = html.escape(title or cfg.name or "control flow")
+
+    if inline_mermaid:
+        bundle = mermaid_js if mermaid_js is not None else _load_mermaid_js()
+        bootstrap = _INLINE_BOOTSTRAP.replace("@@MERMAID_JS@@", bundle)
+    else:
+        bootstrap = _CDN_BOOTSTRAP
+
+    return (
+        _HTML_TEMPLATE.replace("@@TITLE@@", page_title)
+        .replace("@@SUMMARY@@", html.escape(summary))
+        .replace("@@BOOTSTRAP@@", bootstrap)
+        .replace("@@DIAGRAM@@", diagram)
     )

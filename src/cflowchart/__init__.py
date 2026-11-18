@@ -15,7 +15,7 @@ from .ir import CFG, Edge, EdgeKind, Node, NodeKind
 from .parser import FunctionInfo, list_functions, parse_function_source, parse_source
 from .render import render_dot, render_html, render_mermaid, render_svg
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "CFG",

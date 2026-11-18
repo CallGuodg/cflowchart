@@ -30,6 +30,35 @@ cflowchart obc_control.c -f run_protection_check -F svg -o out/protection.svg
 
 ---
 
+## 实时编辑：代码与流程图联动
+
+```bash
+python -m cflowchart.cli serve      # 自动打开 http://127.0.0.1:8765/
+cflowchart serve -p 8800 --no-browser
+```
+
+![web ui](docs/images/web_ui.png)
+
+左边写代码，右边即时出图，**改一个字符图就跟着变**（输入停止 260 ms 后重算）。
+
+- **粘贴即用**：整段函数可以，光粘函数体也行（自动包一个合成函数）
+- **多函数切换**：右上角下拉框自动列出文件里所有函数
+- **点图跳源码**：点任意节点，编辑器跳到并选中它对应的那几行（这是 IR 里带源码行号带来的直接收益）
+- **语法没写完也不崩**：解析失败时保留上一张好图，状态栏报错，继续输入会自动恢复
+- **离线可用**：Mermaid 由本地服务提供，不连外网
+- **纯本地**：只监听 `127.0.0.1`，代码不上传、不落盘，刷新后靠 localStorage 恢复上次内容
+
+### 单文件 HTML 也能离线
+
+```bash
+cflowchart motor.c -f isr -F html -o isr.html                    # 3 KB，Mermaid 走 CDN
+cflowchart motor.c -f isr -F html --inline-mermaid -o isr.html   # 3.3 MB，无网可看
+```
+
+默认走 CDN 是为了文件小；内网和产线机器上用 `--inline-mermaid` 把 Mermaid 打包进去，双击就能看。
+
+---
+
 ## 为什么不用现成工具
 
 | 工具 | 问题 |
@@ -93,8 +122,14 @@ cflowchart motor.c
 # 指定函数，出 SVG
 cflowchart motor.c -f ctrl_loop -F svg -o ctrl.svg
 
-# 出可交互的网页（内嵌 Mermaid，双击即看）
+# 出可交互的单文件网页（Mermaid 走 CDN，文件 3 KB）
 cflowchart motor.c -f isr_adc -F html -o isr.html
+
+# 内网/产线机器：把 Mermaid 打包进 HTML，无网也能看
+cflowchart motor.c -f isr_adc -F html --inline-mermaid -o isr.html
+
+# 打开实时编辑界面
+cflowchart serve
 
 # 整个文件所有函数批量出图
 cflowchart motor.c -a -F svg -o out/
@@ -118,6 +153,8 @@ cflowchart motor.c -f ctrl_loop --check --stats
 | `--stats` | 打印节点和分支统计 |
 | `--wrap` | 标签换行宽度 |
 | `--splines` | 连线走线方式，默认 `polyline` |
+| `--inline-mermaid` | `-F html` 时把 Mermaid 内嵌进页面（离线可用，约 3.3 MB） |
+| `serve` | 子命令：启动实时编辑界面（`-p` 端口 / `--host` / `--no-browser`） |
 
 ### Python API
 
@@ -193,10 +230,14 @@ C 源码
   │                   · break/continue 延迟解析（目标节点尚未创建）
   │                   · goto 目标预扫描（支持前向跳转）
   │                   ↓
-  └─ render/        dot.py / mermaid.py
+  ├─ render/        dot.py / mermaid.py
+  │                   ↓
+  └─ web.py         本地 HTTP 服务：POST /api/render → Mermaid + 节点行号
+                    web_assets/ 前端（无框架、无构建步骤）+ 本地 Mermaid 包
 ```
 
-核心资产是中间那层 CFG，不是画图。加新的输出格式（PlantUML、draw.io、Visio XML）只需要写一个 renderer，不碰分析代码。
+核心资产是中间那层 CFG，不是画图。加新的输出格式（PlantUML、draw.io、Visio XML）只需要写一个 renderer，不碰分析代码；
+Web 界面同理，它只是又一个 CFG 的消费者 —— 浏览器里不做任何 C 解析，所以界面永远不可能和命令行得出不同的图。
 
 ---
 
@@ -208,6 +249,8 @@ C 源码
 - **函数指针调用、内联汇编**当作普通处理语句。
 - **超长函数**（几百个节点）出的图会很宽，建议先用 `--stats` 看规模。
 - 复杂图建议出 SVG 后在看图工具里缩放，而不是 PNG。
+- **Web 界面的面板宽度不持久保存于服务端**，只存在浏览器 localStorage 里；换浏览器要重新拖一次。
+- **Web 界面一次只画一个函数**，多函数请用下拉框切换或用 `-a` 批量出图。
 
 ---
 
@@ -218,12 +261,16 @@ pip install -e .
 python -m unittest discover -s tests -v
 ```
 
-测试覆盖了每个容易出错的形状，包括已经修掉的两个真实 bug（`goto` 之后的代码丢失、注释被当成语句），防止回归。
+55 个测试用例，覆盖每个容易出错的形状，以及开发中修掉的真实 bug（`goto` 之后的代码丢失、注释被当成语句、
+Mermaid 短标签漏转义、空圆节点、case 边标签重复、暗色主题下文字失读），防止回归。
+
+前端没有构建步骤：改 `web_assets/app.js` 或 `app.css` 后刷新页面即可，服务每次请求都从磁盘读。
 
 ## 路线图
 
 - [ ] 多函数联合视图（调用链 + 内部控制流）
-- [ ] 交互式 HTML：点节点跳源码、按路径高亮
+- [x] 交互式界面：左右联动编辑、点节点跳源码（`cflowchart serve`）
+- [ ] 按路径高亮（从入口到选中节点的路径着色）
 - [ ] VS Code 插件：右键函数直接出图
 - [ ] `--diff` 模式：对比两个版本函数的控制流差异（code review 场景）
 - [ ] 圈复杂度 / 嵌套深度报告
