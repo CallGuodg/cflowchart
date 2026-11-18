@@ -55,6 +55,16 @@ cd cflowchart
 pip install -e .
 ```
 
+如果装完后 `cflowchart` 命令提示找不到，是因为 Python 的 `Scripts` 目录不在 PATH 里。两种办法：
+
+```bash
+# 方式一：直接用模块方式调用，永远可用
+python -m cflowchart.cli motor.c -f ctrl_loop -F svg
+
+# 方式二：把 Scripts 目录加进 PATH（Windows 下形如）
+# %LOCALAPPDATA%\Programs\Python\Python313\Scripts
+```
+
 出 SVG / PNG 需要 Graphviz（生成 DOT 和 Mermaid 不需要）：
 
 ```bash
