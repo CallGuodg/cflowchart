@@ -14,6 +14,11 @@
     <span class="sub">C 函数 → 标准流程图</span>
   </div>
   <div class="tools">
+    <div class="seg" id="modeSeg" role="group" aria-label="刷新方式"
+         title="自动：输入即出图。手动：改完代码按 ⟳ 刷新，并在图上标出与基线的差异">
+      <button type="button" class="seg-btn" data-mode="live" aria-pressed="true">自动</button>
+      <button type="button" class="seg-btn" data-mode="manual" aria-pressed="false">手动</button>
+    </div>
     <label class="ctl">
       <span>函数</span>
       <select id="funcSelect" title="文件中存在多个函数时在这里切换"></select>
@@ -55,7 +60,12 @@
     <div class="pane-head">
       <span class="pane-title">流程图</span>
       <span class="meta" id="flowMeta">—</span>
+      <span class="badge stale" id="staleBadge" hidden>未刷新</span>
       <span class="grow"></span>
+      <button id="btnBaseline" class="btn tiny" hidden
+              title="把当前代码设为对比基线，之后一直和它比">⚑ 基线</button>
+      <button id="btnRefresh" class="btn tiny primary" hidden
+              title="重新生成流程图，并标出与基线的差异（Ctrl+Enter）">⟳ 刷新</button>
       <button id="btnZoomOut" class="btn tiny" title="缩小">−</button>
       <span class="zoom" id="zoomLabel">100%</span>
       <button id="btnZoomIn" class="btn tiny" title="放大">+</button>
@@ -64,10 +74,22 @@
     <div class="viewport" id="viewport">
       <div class="canvas" id="canvas"></div>
       <div class="pan-hint" id="panHint">图较大，可拖动查看 · 点「适应」缩放</div>
+      <div class="stale-hint" id="staleHint" hidden>代码已修改 · 按 ⟳ 刷新（Ctrl+Enter）</div>
       <div class="placeholder" id="placeholder">
         <p>在左侧输入或粘贴 C 代码，流程图会随之更新。</p>
         <p class="hint">支持 switch 穿透、goto 清理、do-while 等结构。</p>
       </div>
+    </div>
+    <div class="diffbar" id="diffbar" hidden>
+      <span class="diff-title">对比基线</span>
+      <button class="chip added" data-bucket="added" hidden><b>0</b> 新增</button>
+      <button class="chip removed" data-bucket="removed" hidden><b>0</b> 删除</button>
+      <button class="chip changed" data-bucket="changed" hidden><b>0</b> 文本</button>
+      <button class="chip flow" data-bucket="flow" hidden><b>0</b> 分支</button>
+      <span class="grow"></span>
+      <span class="verdict" id="diffVerdict"></span>
+      <button id="btnDiffList" class="btn tiny">明细</button>
+      <button id="btnDiffOff" class="btn tiny" title="重新出图，去掉对比高亮">×</button>
     </div>
     <div class="statusbar">
       <span class="dot idle" id="statusDot"></span>
@@ -77,6 +99,17 @@
     </div>
   </section>
 </main>
+
+<div class="drawer" id="diffDrawer" hidden>
+  <div class="drawer-head">
+    <strong>变更明细</strong>
+    <span class="meta" id="diffMeta"></span>
+    <span class="grow"></span>
+    <button id="btnCopyDiff" class="btn tiny">复制文本</button>
+    <button id="btnCloseDiff" class="btn tiny">关闭</button>
+  </div>
+  <div class="diff-list" id="diffList"></div>
+</div>
 
 <div class="drawer" id="drawer" hidden>
   <div class="drawer-head">

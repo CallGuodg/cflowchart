@@ -5,13 +5,26 @@
  *
  * There is exactly one source of truth for the graph: POST /api/render.  No
  * C parsing happens here, so the browser can never disagree with the CLI.
+ *
+ * Two refresh modes share that endpoint.  "自动" re-renders 260 ms after the
+ * last keystroke.  "手动" renders only when asked, and then posts the source of
+ * the last render back as `baseline`: the server paints the diff of the two
+ * versions onto the current graph, which is the view an engineer wants right
+ * after finishing an edit -- not the graph alone, and not two graphs to
+ * eyeball against each other.
  */
 'use strict';
 
 (function () {
   // ---------------------------------------------------------------- helpers
   const $ = (id) => document.getElementById(id);
-  const STORE = { source: 'cf.source', func: 'cf.func', theme: 'cf.theme', split: 'cf.split' };
+  const STORE = {
+    source: 'cf.source',
+    func: 'cf.func',
+    theme: 'cf.theme',
+    split: 'cf.split',
+    mode: 'cf.mode',
+  };
 
   const code = $('code');
   const highlight = $('highlight');
@@ -32,6 +45,16 @@
   const mermaidText = $('mermaidText');
   const workspace = $('workspace');
   const toastEl = $('toast');
+  const modeSeg = $('modeSeg');
+  const btnRefresh = $('btnRefresh');
+  const btnBaseline = $('btnBaseline');
+  const staleBadge = $('staleBadge');
+  const staleHint = $('staleHint');
+  const diffbar = $('diffbar');
+  const diffVerdict = $('diffVerdict');
+  const diffDrawer = $('diffDrawer');
+  const diffList = $('diffList');
+  const diffMeta = $('diffMeta');
 
   const state = {
     func: null,
@@ -40,6 +63,7 @@
     mermaid: '',
     theme: localStorage.getItem(STORE.theme) ||
       (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'),
+    mode: localStorage.getItem(STORE.mode) === 'manual' ? 'manual' : 'live',
     view: { scale: 1, x: 0, y: 0 },
     natural: { w: 800, h: 600 },
     seq: 0,
@@ -48,6 +72,13 @@
     hasDiagram: false,
     panned: false,
     gutterFlash: null,
+    // what the diagram on screen was built from -- the reference for the next
+    // manual refresh
+    shown: { source: '', func: null },
+    baseline: null,      // { source, func } -- frozen until the user re-pins it
+    pinBaseline: false,  // set by ⚑: pin the next render that succeeds
+    diff: null,
+    dirty: false,
   };
 
   const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -135,13 +166,13 @@
     remember();
     schedule();
   });
-
   code.addEventListener('scroll', syncScroll);
 
   code.addEventListener('keydown', (event) => {
     if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
       event.preventDefault();
-      schedule(0);
+      if (state.mode === 'manual') refreshNow();
+      else schedule(0);
       return;
     }
     if (event.key === 'Tab') {
@@ -216,7 +247,72 @@
 
   function schedule(delay) {
     clearTimeout(state.timer);
+    if (state.mode === 'manual') {
+      // A manual refresh is the whole point of the mode: do not quietly
+      // re-render, just say the picture no longer matches the buffer.
+      markDirty();
+      return;
+    }
     state.timer = setTimeout(() => requestRender(), delay === undefined ? 260 : delay);
+  }
+
+  // ------------------------------------------------------------ refresh mode
+  function markDirty() {
+    if (state.dirty) return;
+    state.dirty = true;
+    staleBadge.hidden = false;
+    staleHint.hidden = state.mode !== 'manual';
+    viewport.classList.add('stale');
+    // The counts describe the picture that is now dimmed, so they dim too.
+    diffbar.classList.add('dim');
+    setStatus('busy', '有未刷新的修改 · 图上仍是上一版');
+  }
+
+  function clearDirty() {
+    state.dirty = false;
+    staleBadge.hidden = true;
+    staleHint.hidden = true;
+    viewport.classList.remove('stale');
+    diffbar.classList.remove('dim');
+  }
+
+  function setMode(mode, announce) {
+    state.mode = mode === 'manual' ? 'manual' : 'live';
+    try { localStorage.setItem(STORE.mode, state.mode); } catch (err) { /* ignore */ }
+    document.documentElement.dataset.mode = state.mode;
+    Array.from(modeSeg.children).forEach((btn) => {
+      const active = btn.dataset.mode === state.mode;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+    btnRefresh.hidden = state.mode !== 'manual';
+    btnBaseline.hidden = state.mode !== 'manual';
+
+    if (state.mode === 'live') {
+      state.baseline = null;
+      hideDiff();
+      clearDirty();
+      // Repaint without the colours the manual mode may have left behind.
+      if (announce) schedule(0);
+      return;
+    }
+
+    // The reference is the graph that was on screen a moment ago: editing from
+    // here on is measured against what the engineer was just looking at.
+    state.baseline = state.shown.source
+      ? { source: state.shown.source, func: state.shown.func }
+      : (code.value.trim() ? { source: code.value, func: state.func } : null);
+    if (announce && state.baseline) {
+      toast('手动模式：改完代码按 ⟳ 刷新，图上标出与基线的差异');
+    }
+  }
+
+  function refreshNow() {
+    if (!state.baseline && code.value.trim()) {
+      // Nothing to compare against yet; this render becomes the reference.
+      toast('这一版先记为基线 · 改完代码再按 ⟳ 就能看到差异');
+    }
+    requestRender(true);
   }
 
   function setStatus(kind, text, extra) {
@@ -226,32 +322,43 @@
     timing.textContent = extra || '';
   }
 
-  async function requestRender() {
+  async function requestRender(compare) {
     const source = code.value;
     if (!source.trim()) {
       state.seq++;
       canvas.innerHTML = '';
       panHint.classList.remove('show');
       state.hasDiagram = false;
+      state.shown = { source: '', func: null };
+      state.baseline = null;
+      hideDiff();
+      clearDirty();
       placeholder.hidden = false;
       placeholder.classList.remove('error');
+      placeholder.innerHTML = '<p>在左侧输入或粘贴 C 代码，流程图会随之更新。</p>' +
+        '<p class="hint">支持 switch 穿透、goto 清理、do-while 等结构。</p>';
       setStatus('idle', '就绪');
       flowMeta.textContent = '—';
       return;
     }
 
     const seq = ++state.seq;
-    setStatus('busy', '解析中…');
+    setStatus('busy', compare ? '刷新并对比…' : '解析中…');
+
+    // Only a manual refresh carries a baseline: in auto mode a diff on every
+    // keystroke would be noise, and its colours would be outdated the moment
+    // the next character lands.
+    const body = { source, function: state.func, wrap: Number(wrapInput.value) || 46 };
+    if (compare && state.baseline && state.baseline.source) {
+      body.baseline = state.baseline.source;
+    }
+
     let payload;
     try {
       const response = await fetch('/api/render', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          source,
-          function: state.func,
-          wrap: Number(wrapInput.value) || 46,
-        }),
+        body: JSON.stringify(body),
       });
       payload = await response.json();
     } catch (err) {
@@ -259,13 +366,14 @@
       return;
     }
     if (seq !== state.seq) return;   // a newer keystroke already won
-    applyPayload(payload);
+    applyPayload(payload, source, Boolean(body.baseline));
   }
 
-  function applyPayload(payload) {
+  function applyPayload(payload, source, compared) {
     syncFunctionList(payload.functions || []);
 
     if (!payload.ok) {
+      state.pinBaseline = false;
       setStatus('err', payload.error || '解析失败');
       if (!state.hasDiagram) {
         placeholder.hidden = false;
@@ -290,17 +398,36 @@
       (stats.decisions || 0) + ' 分支';
 
     drawDiagram(state.mermaid).then((ok) => {
-      if (ok) {
-        state.hasDiagram = true;
-        placeholder.hidden = true;
-        placeholder.classList.remove('error');
-        flowMeta.textContent = summary;
-        const warn = (payload.warnings || []).length;
-        setStatus(warn ? 'warn' : 'ok',
-          warn ? '已更新 · ' + warn + ' 处结构提示' : '已更新',
-          (payload.elapsed_ms || 0) + ' ms');
-        statusText.title = (payload.warnings || []).join('\n');
+      if (!ok) return;
+      state.hasDiagram = true;
+      placeholder.hidden = true;
+      placeholder.classList.remove('error');
+      flowMeta.textContent = summary;
+
+      // The picture now matches this exact text, whether or not it was a
+      // comparison -- that is what makes "stale" mean something.
+      state.shown = { source, func: payload.function };
+      clearDirty();
+
+      // In manual mode the first picture of a function *is* the reference;
+      // after that it only moves when the user pins it with ⚑ 基线.
+      if (state.pinBaseline) {
+        state.pinBaseline = false;
+        state.baseline = { source, func: payload.function };
+        toast('已把这一版设为基线');
+      } else if (state.mode === 'manual' && !state.baseline) {
+        state.baseline = { source, func: payload.function };
       }
+      if (compared) applyDiff(payload.diff);
+
+      const warn = (payload.warnings || []).length;
+      const diff = payload.diff;
+      const tail = diff && diff.comparable && (diff.summary.added || diff.summary.removed ||
+        diff.summary.changed || diff.summary.flow) ? ' · 已对比基线' : '';
+      setStatus(warn ? 'warn' : 'ok',
+        warn ? '已更新 · ' + warn + ' 处结构提示' : '已更新' + tail,
+        (payload.elapsed_ms || 0) + ' ms');
+      statusText.title = (payload.warnings || []).join('\n');
     });
   }
 
@@ -331,6 +458,157 @@
     });
     if (state.func && functions.some((f) => f.name === state.func)) {
       funcSelect.value = state.func;
+    }
+  }
+
+  // ------------------------------------------------------------ version diff
+  // The server paints the diff onto the current graph (green / amber / blue
+  // boxes, plus a dashed cluster for deleted statements).  What is left for
+  // the page is the legend, the counts, and a way to jump to each change.
+  const KINDS = {
+    entry: '入口', exit: '出口', process: '处理', decision: '判断',
+    loop: '循环', switch: 'switch', case: 'case', label: '标签',
+    io: '读写', merge: '汇合',
+  };
+  const MARKS = { added: '+', removed: '−', changed: '~', flow: '⇄' };
+  const BUCKETS = ['added', 'removed', 'changed', 'flow'];
+  const cursor = { added: 0, changed: 0, flow: 0 };
+
+  function oneLine(text) {
+    return (text || '').replace(/\s+/g, ' ').trim();
+  }
+
+  function chipOf(bucket) {
+    return diffbar.querySelector('.chip[data-bucket="' + bucket + '"]');
+  }
+
+  function hideDiff() {
+    state.diff = null;
+    diffbar.hidden = true;
+    diffDrawer.hidden = true;
+    diffVerdict.textContent = '';
+  }
+
+  function applyDiff(diff) {
+    if (!diff) { hideDiff(); return; }
+    if (!diff.comparable) {
+      hideDiff();
+      toast(diff.reason || '无法与基线对比');
+      return;
+    }
+
+    state.diff = diff;
+    const counts = diff.summary || {};
+    BUCKETS.forEach((bucket) => {
+      const chip = chipOf(bucket);
+      const count = counts[bucket] || 0;
+      chip.querySelector('b').textContent = count;
+      chip.hidden = count === 0;
+    });
+
+    const total = BUCKETS.reduce((sum, bucket) => sum + (counts[bucket] || 0), 0);
+    diffbar.hidden = false;
+    if (!total) {
+      diffVerdict.className = 'verdict same';
+      diffVerdict.textContent = '与基线一致';
+      $('btnDiffList').hidden = true;
+    } else {
+      diffVerdict.className = 'verdict ' + (diff.structure_changed ? 'flow' : 'text');
+      diffVerdict.textContent = diff.structure_changed ? '控制流已改变' : '仅语句文本变化';
+      $('btnDiffList').hidden = false;
+    }
+    renderDiffList();
+  }
+
+  function renderDiffList() {
+    const diff = state.diff;
+    if (!diff || !diff.comparable) {
+      diffList.innerHTML = '';
+      return;
+    }
+    const counts = diff.summary || {};
+    diffMeta.textContent = '+' + (counts.added || 0) + ' −' + (counts.removed || 0) +
+      ' ~' + ((counts.changed || 0) + (counts.flow || 0));
+
+    const changes = diff.changes || [];
+    if (!changes.length) {
+      diffList.innerHTML = '<p class="empty">和基线完全一致，没有语句或分支变化。</p>';
+      return;
+    }
+    diffList.innerHTML = changes.map((change) => {
+      const text = oneLine(change.new_label || change.old_label);
+      const was = change.status === 'changed' && change.old_label
+        ? '<em>' + escapeHtml(oneLine(change.old_label)) + '</em>'
+        : '';
+      const line = change.new_line ? 'L' + change.new_line : '旧 L' + (change.old_line || '?');
+      const target = change.node_id == null ? '' : ' data-node="' + change.node_id + '"';
+      return '<div class="drow ' + change.status + '"' + target + '>' +
+        '<span class="dmark">' + (MARKS[change.status] || '?') + '</span>' +
+        '<span class="dline">' + line + '</span>' +
+        '<span class="dkind">' + escapeHtml(KINDS[change.kind] || change.kind) + '</span>' +
+        '<span class="dtext">' + escapeHtml(text) + was + '</span>' +
+        '</div>';
+    }).join('');
+  }
+
+  function openDiffDrawer() {
+    drawer.hidden = true;
+    diffDrawer.hidden = false;
+    renderDiffList();
+    diffList.scrollTop = 0;
+  }
+
+  function jumpBucket(bucket) {
+    if (!state.diff || !state.diff.comparable) return;
+    if (bucket === 'removed') {
+      // Deleted statements have no box in the current graph -- the dashed
+      // cluster is the only place they exist, and the list names them.
+      openDiffDrawer();
+      return;
+    }
+    const ids = (state.diff.changes || [])
+      .filter((change) => change.status === bucket && change.node_id != null)
+      .map((change) => change.node_id);
+    if (!ids.length) return;
+    const index = cursor[bucket] % ids.length;
+    cursor[bucket] = index + 1;
+    focusNode(ids[index], true);
+  }
+
+  function findNodeGroup(nodeId) {
+    const groups = canvas.querySelectorAll('g.node');
+    for (const group of groups) {
+      const match = /flowchart-n(\d+)/.exec(group.id || '');
+      if (match && Number(match[1]) === Number(nodeId)) return group;
+    }
+    return null;
+  }
+
+  function focusNode(nodeId, revealCode) {
+    const group = findNodeGroup(nodeId);
+    if (!group) {
+      toast('这张图里没有对应节点');
+      return;
+    }
+    const box = viewport.getBoundingClientRect();
+    const target = Math.min(1.5, Math.max(state.view.scale, 0.9));
+    if (Math.abs(target - state.view.scale) > 0.02) {
+      zoomAt(box.width / 2, box.height / 2, target / state.view.scale);
+    }
+    // Re-measure after the zoom: getBoundingClientRect already includes the
+    // canvas transform, so the delta is what has to move.
+    const rect = group.getBoundingClientRect();
+    state.view.x += (box.left + box.width / 2) - (rect.left + rect.width / 2);
+    state.view.y += (box.top + box.height / 2) - (rect.top + rect.height / 2);
+    applyView();
+    group.classList.add('flash');
+    setTimeout(() => group.classList.remove('flash'), 1400);
+
+    if (revealCode) {
+      const node = state.nodes.find((item) => item.id === Number(nodeId));
+      if (node && node.start_line) {
+        focusLines(node.start_line, node.end_line || node.start_line);
+      }
     }
   }
 
@@ -520,13 +798,77 @@
   });
 
   // ---------------------------------------------------------------- toolbar
-  funcSelect.addEventListener('change', () => {
-    state.func = funcSelect.value || null;
-    remember();
-    schedule(0);
+  modeSeg.addEventListener('click', (event) => {
+    const button = event.target.closest('.seg-btn');
+    if (!button || button.dataset.mode === state.mode) return;
+    setMode(button.dataset.mode, true);
   });
 
-  wrapInput.addEventListener('change', () => schedule(0));
+  btnRefresh.addEventListener('click', refreshNow);
+
+  btnBaseline.addEventListener('click', () => {
+    if (!code.value.trim()) {
+      toast('编辑器里还没有代码');
+      return;
+    }
+    // Pin whatever the next successful render produces, not the raw buffer:
+    // a baseline that does not parse would poison every later comparison.
+    state.pinBaseline = true;
+    hideDiff();
+    requestRender(false);
+  });
+
+  diffbar.addEventListener('click', (event) => {
+    const chip = event.target.closest('.chip');
+    if (chip) jumpBucket(chip.dataset.bucket);
+  });
+
+  diffList.addEventListener('click', (event) => {
+    const row = event.target.closest('.drow[data-node]');
+    if (row) focusNode(Number(row.dataset.node), true);
+  });
+
+  $('btnDiffList').addEventListener('click', () => {
+    diffDrawer.hidden ? openDiffDrawer() : (diffDrawer.hidden = true);
+  });
+
+  $('btnCloseDiff').addEventListener('click', () => { diffDrawer.hidden = true; });
+
+  $('btnDiffOff').addEventListener('click', () => {
+    // Repaint without the highlight classes: hiding the legend alone would
+    // leave coloured boxes that no longer have an explanation.
+    hideDiff();
+    requestRender(false);
+  });
+
+  $('btnCopyDiff').addEventListener('click', async () => {
+    const text = state.diff && state.diff.text;
+    if (!text) {
+      toast('没有可复制的对比结果');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('已复制对比报告');
+    } catch (err) {
+      toast('复制失败，请手动选中');
+    }
+  });
+
+  funcSelect.addEventListener('change', () => {
+    state.func = funcSelect.value || null;
+    // A baseline belongs to one function; switching makes it meaningless.
+    state.baseline = null;
+    hideDiff();
+    remember();
+    requestRender(false);
+  });
+
+  wrapInput.addEventListener('change', () => {
+    // Wrapping is a display setting, so it always repaints immediately; if a
+    // comparison is on screen it is recomputed instead of dropped.
+    requestRender(Boolean(state.diff));
+  });
 
   $('btnDemo').addEventListener('click', async () => {
     try {
@@ -534,10 +876,12 @@
       const data = await response.json();
       code.value = data.source;
       state.func = null;
+      state.baseline = null;
+      hideDiff();
       localStorage.removeItem(STORE.func);
       redrawEditor();
       remember();
-      schedule(0);
+      requestRender(false);
     } catch (err) {
       toast('示例加载失败');
     }
@@ -546,15 +890,18 @@
   $('btnClear').addEventListener('click', () => {
     code.value = '';
     state.func = null;
+    state.baseline = null;
+    hideDiff();
     redrawEditor();
     remember();
-    schedule(0);
+    requestRender(false);
     code.focus();
   });
 
   $('btnMermaid').addEventListener('click', () => {
     drawer.hidden = !drawer.hidden;
     if (!drawer.hidden) {
+      diffDrawer.hidden = true;
       mermaidText.textContent = state.mermaid || '（还没有生成图）';
       drawer.querySelector('pre').scrollTop = 0;
     }
@@ -624,6 +971,7 @@
   // ------------------------------------------------------------------- boot
   async function boot() {
     applyTheme();
+    setMode(state.mode, false);
 
     let restored = null;
     try { restored = localStorage.getItem(STORE.source); } catch (err) { restored = null; }

@@ -141,6 +141,108 @@ class MermaidStylingTests(unittest.TestCase):
     def test_no_empty_circle_junction(self):
         self.assertNotIn("(())", render_mermaid(flowchart(SOURCE)))
 
+    def test_removed_nodes_are_drawn_as_a_separate_cluster(self):
+        cfg = flowchart(SOURCE)
+        text = render_mermaid(cfg, removed=cfg.nodes[2:4])
+        # Ghost ids are prefixed so they can never collide with the live ids.
+        self.assertIn('subgraph gone["', text)
+        self.assertIn('g0["✕ ', text)
+        self.assertIn("classDef dghost", text)
+        self.assertIn("class g0,g1 dghost", text)
+
+
+# Two revisions of one function: the newer one drops the second guard, adds a
+# statement and raises a threshold -- one of each change class.
+BASELINE = """void guard(int v)
+{
+    if (v > 48000) {
+        trip();
+    }
+    if (v < 100) {
+        fault();
+    }
+    hold();
+}
+"""
+
+CURRENT = """void guard(int v)
+{
+    if (v > 46000) {
+        trip();
+    }
+    count += 1;
+    hold();
+}
+"""
+
+
+class DiffPayloadTests(unittest.TestCase):
+    def test_no_baseline_means_no_comparison(self):
+        result = analyse(CURRENT)
+        self.assertTrue(result["ok"])
+        self.assertIsNone(result["diff"])
+        self.assertNotIn("classDef dadded", result["mermaid"])
+
+    def test_summary_counts_each_change_class(self):
+        diff = analyse(CURRENT, baseline=BASELINE)["diff"]
+        self.assertTrue(diff["comparable"])
+        self.assertEqual(diff["summary"]["removed"], 2)
+        self.assertEqual(diff["summary"]["added"], 1)
+        self.assertEqual(diff["summary"]["changed"], 1)
+        self.assertTrue(diff["structure_changed"])
+        # The copy-paste report is the CLI one, header included.
+        self.assertTrue(diff["text"].startswith("--- <baseline>"))
+
+    def test_changes_point_at_the_new_graph(self):
+        diff = analyse(CURRENT, baseline=BASELINE)["diff"]
+        added = [c for c in diff["changes"] if c["status"] == "added"][0]
+        self.assertIsInstance(added["node_id"], int)
+        self.assertEqual(added["new_line"], 6)   # count += 1;
+        self.assertIsNone(added["old_line"])
+
+    def test_removed_statements_become_ghosts(self):
+        mermaid = analyse(CURRENT, baseline=BASELINE)["mermaid"]
+        self.assertIn("subgraph gone", mermaid)
+        self.assertIn("✕ fault()", mermaid)
+        self.assertIn("classDef dghost", mermaid)
+
+    def test_added_and_changed_nodes_are_highlighted(self):
+        mermaid = analyse(CURRENT, baseline=BASELINE)["mermaid"]
+        self.assertIn("classDef dadded", mermaid)
+        self.assertIn("classDef dchanged", mermaid)
+        # The diff colours must out-shout the pale kind palette, otherwise an
+        # "added" box looks exactly like a switch/case box.
+        self.assertIn("fill:#86efac", mermaid)
+        self.assertIn("fill:#fcd34d", mermaid)
+
+    def test_identical_baseline_reports_nothing(self):
+        result = analyse(CURRENT, baseline=CURRENT)
+        diff = result["diff"]
+        self.assertTrue(diff["comparable"])
+        self.assertEqual(sum(diff["summary"].values()), diff["summary"]["same"])
+        self.assertFalse(diff["structure_changed"])
+        self.assertNotIn("classDef dadded", result["mermaid"])
+
+    def test_broken_baseline_keeps_the_diagram(self):
+        result = analyse(CURRENT, baseline="int broken( { while")
+        self.assertTrue(result["ok"])
+        self.assertFalse(result["diff"]["comparable"])
+        self.assertIn("基线", result["diff"]["reason"])
+        self.assertTrue(result["mermaid"].startswith("flowchart TD"))
+        self.assertNotIn("subgraph gone", result["mermaid"])
+
+    def test_baseline_without_the_function_is_reported(self):
+        result = analyse(CURRENT, baseline="void other(void) { if (1) { trip(); } }")
+        self.assertFalse(result["diff"]["comparable"])
+        self.assertIn("guard", result["diff"]["reason"])
+
+    def test_half_typed_code_is_an_error_not_a_crash(self):
+        # `break` outside a loop is what a live editor sees constantly; it must
+        # come back as ok:false, not as an internal error.
+        result = analyse("void f(void) { break; }")
+        self.assertFalse(result["ok"])
+        self.assertIn("break", result["error"])
+
 
 class HttpTests(unittest.TestCase):
     @classmethod
@@ -201,6 +303,24 @@ class HttpTests(unittest.TestCase):
         self.assertTrue(data["ok"])
         self.assertEqual(data["function"], "ctrl")
         self.assertIn("mermaid", data)
+
+    def test_render_endpoint_accepts_a_baseline(self):
+        body = json.dumps({"source": CURRENT, "baseline": BASELINE}).encode()
+        status, _, payload = self.request(
+            "POST", "/api/render", body, {"Content-Type": "application/json", "Content-Length": str(len(body))}
+        )
+        self.assertEqual(status, 200)
+        data = json.loads(payload)
+        self.assertTrue(data["diff"]["comparable"])
+        self.assertIn("subgraph gone", data["mermaid"])
+
+    def test_render_endpoint_ignores_a_non_string_baseline(self):
+        body = json.dumps({"source": CURRENT, "baseline": {"nope": 1}}).encode()
+        status, _, payload = self.request(
+            "POST", "/api/render", body, {"Content-Type": "application/json", "Content-Length": str(len(body))}
+        )
+        self.assertEqual(status, 200)
+        self.assertIsNone(json.loads(payload)["diff"])
 
     def test_render_endpoint_rejects_garbage(self):
         body = b"not json"

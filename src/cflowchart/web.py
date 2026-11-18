@@ -6,6 +6,13 @@ then hands that text to Mermaid in the browser.  Keeping the analysis on the
 server means one implementation of the CFG builder -- the UI cannot drift from
 the CLI.
 
+The same endpoint also answers "what changed since the version I was looking
+at?".  The page keeps the source of its last render, posts it back as
+``baseline``, and gets a graph of the *current* version with the diff painted
+onto it, plus a change table for the side panel.  Reviewing an edit and
+noticing that a protection branch quietly disappeared is the whole point;
+a second side-by-side diagram would only make the reader compare by eye.
+
 Nothing is written to disk and the server binds to loopback by default, so
 running it on a work machine does not expose anything to the network.
 """
@@ -22,11 +29,15 @@ from typing import Any
 
 from . import __version__
 from .cfg import build_cfg
+from .diff import SAME, DiffResult, diff_cfgs, render_diff_text
+from .ir import CFG
 from .parser import list_functions, parse_function_source, parse_source
 from .render.mermaid import render_mermaid
 
 ASSETS = Path(__file__).resolve().parent / "web_assets"
-MAX_BODY = 4 * 1024 * 1024  # a 4 MB C file is already absurd; refuse anything bigger
+# A 4 MB C file is already absurd; the baseline doubles what one request
+# carries, so the ceiling moves with it.
+MAX_BODY = 8 * 1024 * 1024
 
 _CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -54,7 +65,86 @@ def demo_source() -> str:
     return "void control(void) {\n    if (ready) {\n        run();\n    }\n}\n"
 
 
-def analyse(source: str, function: str | None = None, wrap: int = 46) -> dict[str, Any]:
+def _diff_against(
+    baseline: str, new_cfg: CFG, function: str | None
+) -> tuple[dict[str, Any], DiffResult | None]:
+    """Compare the current graph against an earlier snapshot of the same function.
+
+    Returns ``(payload, result)``.  ``payload`` always carries ``comparable``;
+    when that is False the graph is rendered plain and the page explains why
+    instead of painting colours that would mean nothing.
+
+    A baseline that no longer parses is not an error the user caused on
+    purpose -- it is what the buffer looked like mid-keystroke when they
+    pressed refresh.  Say so and keep the diagram.
+    """
+    try:
+        info, offset, _ = parse_function_source(baseline, name=function or new_cfg.name)
+    except KeyError:
+        wanted = function or new_cfg.name
+        return {
+            "comparable": False,
+            "reason": f"基线版本里没有 {wanted} 这个函数，换一个基线再比",
+        }, None
+    except (IndexError, ValueError) as exc:
+        return {"comparable": False, "reason": f"基线版本已无法解析，未做对比（{exc}）"}, None
+    except Exception as exc:  # pragma: no cover - defensive
+        return {"comparable": False, "reason": f"基线版本解析失败（{exc}）"}, None
+
+    old_cfg = None
+    try:
+        old_cfg = build_cfg(info, line_offset=offset)
+    except (IndexError, ValueError) as exc:
+        return {"comparable": False, "reason": f"基线版本无法构建流程图（{exc}）"}, None
+    old_cfg.source_file = "<baseline>"
+    if old_cfg.name != new_cfg.name:
+        return {
+            "comparable": False,
+            "reason": f"基线里是 {old_cfg.name}，当前是 {new_cfg.name}，不是同一个函数",
+        }, None
+
+    result = diff_cfgs(old_cfg, new_cfg)
+    tally = result.counts()
+    changes: list[dict[str, Any]] = []
+    for change in result.changes:
+        if change.status == SAME:
+            continue
+        changes.append(
+            {
+                "status": change.status,
+                "kind": change.kind.value,
+                "reasons": list(change.reasons),
+                # `node_id` is the id in the *new* graph, so a row in the
+                # side panel can zoom to the box it describes.
+                "node_id": change.new.id if change.new is not None else None,
+                "old_line": change.old.start_line if change.old else None,
+                "new_line": change.new.start_line if change.new else None,
+                "old_label": change.old.label if change.old else None,
+                "new_label": change.new.label if change.new else None,
+            }
+        )
+
+    payload = {
+        "comparable": True,
+        "reason": None,
+        "summary": tally,
+        "structure_changed": result.structure_changed,
+        "changes": changes,
+        "old_stats": old_cfg.statistics(),
+        "new_stats": new_cfg.statistics(),
+        # The same report the CLI prints, so a reviewer can paste it into a
+        # commit message or a PR comment without retyping the summary.
+        "text": render_diff_text(result),
+    }
+    return payload, result
+
+
+def analyse(
+    source: str,
+    function: str | None = None,
+    wrap: int = 46,
+    baseline: str | None = None,
+) -> dict[str, Any]:
     """Build the JSON payload the UI needs for one render.
 
     Never raises for bad input: a half-typed function is the normal state of an
@@ -90,9 +180,30 @@ def analyse(source: str, function: str | None = None, wrap: int = 46) -> dict[st
     except Exception as exc:  # pragma: no cover - defensive
         return {"ok": False, "error": f"解析失败: {exc}", "functions": []}
 
-    cfg = build_cfg(info, line_offset=offset)
+    # Building the graph is the step that actually rejects half-typed code
+    # (`break` outside a loop, a `case` with no switch).  It has to be inside
+    # the guard: in a live editor those are ordinary intermediate states, not
+    # internal errors.
+    try:
+        cfg = build_cfg(info, line_offset=offset)
+    except (IndexError, ValueError) as exc:
+        return {"ok": False, "error": str(exc), "functions": _function_summary(source)}
     cfg.source_file = "<editor>"
-    diagram = render_mermaid(cfg, wrap=wrap, style=True)
+
+    diff: dict[str, Any] | None = None
+    highlight: dict[str, list[int]] | None = None
+    ghosts = None
+    if baseline and baseline.strip():
+        try:
+            diff, result = _diff_against(baseline, cfg, function)
+        except Exception as exc:  # pragma: no cover - defensive
+            # A failed comparison must never cost the user the diagram.
+            diff, result = {"comparable": False, "reason": f"对比失败（{exc}）"}, None
+        if result is not None:
+            highlight = result.highlight()
+            ghosts = [n for n in result.removed_nodes() if n.label]
+
+    diagram = render_mermaid(cfg, wrap=wrap, style=True, highlight=highlight, removed=ghosts)
 
     signature = next((f.signature for f in functions if f.name == info.name), info.signature)
     return {
@@ -104,6 +215,7 @@ def analyse(source: str, function: str | None = None, wrap: int = 46) -> dict[st
         "mermaid": diagram,
         "stats": cfg.statistics(),
         "warnings": cfg.validate(),
+        "diff": diff,
         "nodes": [
             {"id": n.id, "kind": n.kind.value, "start_line": n.start_line, "end_line": n.end_line}
             for n in cfg.nodes
@@ -203,10 +315,12 @@ class _Handler(BaseHTTPRequestHandler):
             return
 
         try:
+            baseline = request.get("baseline")
             payload = analyse(
                 str(request.get("source", "")),
                 function=request.get("function") or None,
                 wrap=request.get("wrap", 46),
+                baseline=baseline if isinstance(baseline, str) else None,
             )
         except Exception as exc:  # pragma: no cover - last-resort guard
             # analyse() is defensive, so this means a bug in our own code.  Say

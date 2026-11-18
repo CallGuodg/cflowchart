@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import html
 from pathlib import Path
+from typing import Sequence
 
-from ..ir import CFG, EdgeKind, NodeKind
+from ..ir import CFG, EdgeKind, Node, NodeKind
 
 _DASHED = {EdgeKind.BREAK, EdgeKind.CONTINUE, EdgeKind.FALLTHROUGH, EdgeKind.GOTO}
 
@@ -69,11 +70,16 @@ def _node_decl(node, wrap: int) -> str:
 # Highlight classes used by the diff renderer.  Each one restates `color`
 # for the same reason the ordinary classes do: a dark Mermaid theme would
 # otherwise paint light text onto the pale fill.
+#
+# These fills are deliberately *saturated* versions of the highlight hues
+# (green / red / amber / blue) while the ordinary kind palette above stays
+# pale.  A switch/case node is already pale green, so an equally pale "added"
+# would be invisible next to it.
 _HIGHLIGHT = {
-    "added": "fill:#dcfce7,stroke:#15803d,stroke-width:2.2px",
-    "removed": "fill:#fee2e2,stroke:#b91c1c,stroke-width:2.2px",
-    "changed": "fill:#fde68a,stroke:#b45309,stroke-width:2.2px",
-    "flow": "fill:#dbeafe,stroke:#1d4ed8,stroke-width:2.2px",
+    "added": "fill:#86efac,stroke:#15803d,stroke-width:2.4px",
+    "removed": "fill:#fca5a5,stroke:#b91c1c,stroke-width:2.4px",
+    "changed": "fill:#fcd34d,stroke:#b45309,stroke-width:2.4px",
+    "flow": "fill:#93c5fd,stroke:#1d4ed8,stroke-width:2.4px",
 }
 
 
@@ -83,12 +89,18 @@ def render_mermaid(
     wrap: int = 46,
     style: bool = True,
     highlight: dict[str, list[int]] | None = None,
+    removed: Sequence[Node] | None = None,
 ) -> str:
     """Render the CFG as a Mermaid ``flowchart`` definition.
 
     ``highlight`` marks nodes that a caller wants called out (the diff view
     uses ``added`` / ``changed`` / ``flow``); highlighted nodes lose their
     ordinary kind class so the two colours never fight over the same node.
+
+    ``removed`` lists statements that existed in the baseline but not in this
+    graph.  They cannot be coloured in place -- they are gone -- so they go
+    into a dashed red cluster of their own.  A comparison that only shows what
+    survived would hide exactly the change a reviewer is looking for.
     """
     direction = "TD"
     lines = [f"flowchart {direction}"]
@@ -106,6 +118,19 @@ def render_mermaid(
             lines.append(f'    n{edge.src} {arrow}|"{_escape(label)}"| n{edge.dst}')
         else:
             lines.append(f"    n{edge.src} {arrow} n{edge.dst}")
+
+    # Ghost ids are prefixed so they can never collide with the live `n<id>`
+    # namespace, whatever ids the new graph happens to use.
+    ghosts: list[str] = []
+    if removed:
+        lines.append("")
+        lines.append('    subgraph gone["✕ 基线版本里有、现在已删除"]')
+        lines.append("        direction TB")
+        for index, node in enumerate(removed):
+            text = _wrap(node.label, wrap) if node.label else node.kind.value
+            lines.append(f'        g{index}["✕ {text}"]')
+            ghosts.append(f"g{index}")
+        lines.append("    end")
 
     if style:
         lines.append("")
@@ -152,6 +177,19 @@ def render_mermaid(
                 continue
             lines.append(f"    classDef d{status} {spec},color:#1f2937")
             lines.append(f"    class {','.join(ids)} d{status}")
+
+        if ghosts:
+            # Dashed and red on both the boxes and the cluster: a ghost must
+            # never read as part of the current flow.
+            lines.append(
+                "    classDef dghost fill:#fee2e2,stroke:#b91c1c,stroke-width:1.4px,"
+                "stroke-dasharray:5 3,color:#7f1d1d"
+            )
+            lines.append(f"    class {','.join(ghosts)} dghost")
+            lines.append(
+                "    style gone fill:#fff5f5,stroke:#f87171,stroke-width:1px,"
+                "stroke-dasharray:4 3,color:#991b1b"
+            )
 
     if title:
         lines.insert(0, f"---\ntitle: {title}\n---")
