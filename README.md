@@ -59,6 +59,59 @@ cflowchart motor.c -f isr -F html --inline-mermaid -o isr.html   # 3.3 MB，无�
 
 ---
 
+## 对比两个版本：diff
+
+代码 review 时真正要回答的问题不是"改了几行"，而是**分支结构有没有变**。
+阈值从 48.0 V 改到 46.0 V、悄悄少一个保护判断，在文本 diff 里看起来一样小，但完全不是一回事。
+
+![control-flow diff](docs/images/diff.png)
+
+```bash
+cflowchart diff examples/protection_v1.c examples/protection_v2.c
+```
+
+```
+--- examples/protection_v1.c  run_protection  (17 nodes, 2 branches)
++++ examples/protection_v2.c  run_protection  (24 nodes, 4 branches)
+summary: +6 -0 ~1 (1 text, 0 branch) | nodes 17 -> 24 | branches 2 -> 4
+control flow: CHANGED
+
+  old  new  kind      change
++ -    L20  process   static uint8_t ovp_cnt = 0  [added]
+~ L21  L22  decision  vout_mv > 46000  (was: vout_mv > 48000)
++ -    L23  decision  ++ovp_cnt >= 2  [added]
++ -    L28  process   ovp_cnt = 0  [added]
++ -    L31  decision  temp_dc > 900  [added]
+```
+
+| 输出 | 用途 |
+|---|---|
+| `-F text`（默认） | 终端与 CI 日志，一行一个变动，带旧/新行号 |
+| `-F html` | 左右并排的前后对比图，节点按 added / removed / changed 着色 |
+| `-F mermaid` `-F dot` `-F svg` `-F json` | 贴 PR 评论、喂给别的工具 |
+
+```bash
+# 分支结构变了才返回 1，只改阈值不拦
+cflowchart diff old.c new.c --fail-on flow
+
+# 任何差异都返回 1
+cflowchart diff old.c new.c --fail-on change
+
+# 和 git 配合（历史版本从 git 里取）
+git show HEAD~1:motor.c > /tmp/old.c && cflowchart diff /tmp/old.c motor.c --fail-on flow
+```
+
+### 怎么区分"改文本"和"改结构"
+
+两步，都在 CFG 上做：
+
+1. **先按语句文本对齐**（LCS）。所以行号整体平移、上下补注释、别处插几行，都不影响对应关系。
+2. **再比较每个分支点的出边**（T / F / case 的走向）。只有一个后继的语句不比"下一条是哪句"，
+   因为那只说明旁边插了行，不代表控制流变了 —— 这一条是误报的主要来源，也是最难做对的地方。
+
+分类只有四种：`+` 新增、`-` 删除、`~` 文本变了、`~` 分支去向变了。最后一行给出结论：
+`control flow: CHANGED` 还是 `unchanged`。
+
 ## 为什么不用现成工具
 
 | 工具 | 问题 |
@@ -139,6 +192,10 @@ cflowchart - -F mermaid < snippet.c
 
 # 结构自检：检查孤立节点、缺失出口等
 cflowchart motor.c -f ctrl_loop --check --stats
+
+# 对比两个版本：分支结构变没变
+cflowchart diff v1/ctrl.c v2/ctrl.c
+cflowchart diff v1/ctrl.c v2/ctrl.c -F html -o diff.html
 ```
 
 | 参数 | 说明 |
@@ -155,6 +212,7 @@ cflowchart motor.c -f ctrl_loop --check --stats
 | `--splines` | 连线走线方式，默认 `polyline` |
 | `--inline-mermaid` | `-F html` 时把 Mermaid 内嵌进页面（离线可用，约 3.3 MB） |
 | `serve` | 子命令：启动实时编辑界面（`-p` 端口 / `--host` / `--no-browser`） |
+| `diff` | 子命令：对比两版函数的控制流（见上一节） |
 
 ### Python API
 
@@ -230,7 +288,9 @@ C 源码
   │                   · break/continue 延迟解析（目标节点尚未创建）
   │                   · goto 目标预扫描（支持前向跳转）
   │                   ↓
-  ├─ render/        dot.py / mermaid.py
+  ├─ diff.py        两个 CFG 的结构对比（语句对齐 + 出边比较）
+  │                   ↓
+  ├─ render/        dot.py / mermaid.py / diff.py
   │                   ↓
   └─ web.py         本地 HTTP 服务：POST /api/render → Mermaid + 节点行号
                     web_assets/ 前端（无框架、无构建步骤）+ 本地 Mermaid 包
@@ -251,6 +311,8 @@ Web 界面同理，它只是又一个 CFG 的消费者 —— 浏览器里不做
 - 复杂图建议出 SVG 后在看图工具里缩放，而不是 PNG。
 - **Web 界面的面板宽度不持久保存于服务端**，只存在浏览器 localStorage 里；换浏览器要重新拖一次。
 - **Web 界面一次只画一个函数**，多函数请用下拉框切换或用 `-a` 批量出图。
+- **diff 按语句文本对齐**：整段重写（比如换了一个实现思路）会显示成「一片删除 + 一片新增」，而不是逐行改动 —— 这种情况看文本 diff 更合适。
+- **diff 的「分支去向变了」只对真实分支点做判断**：给某个分支里加一条语句，算「新增一条语句」，不算「分支变了」。这是刻意压掉误报的结果，判断依据是 `--fail-on flow` 该不该拦住这次合并。
 
 ---
 
@@ -261,7 +323,7 @@ pip install -e .
 python -m unittest discover -s tests -v
 ```
 
-55 个测试用例，覆盖每个容易出错的形状，以及开发中修掉的真实 bug（`goto` 之后的代码丢失、注释被当成语句、
+74 个测试用例，覆盖每个容易出错的形状，以及开发中修掉的真实 bug（`goto` 之后的代码丢失、注释被当成语句、
 Mermaid 短标签漏转义、空圆节点、case 边标签重复、暗色主题下文字失读），防止回归。
 
 前端没有构建步骤：改 `web_assets/app.js` 或 `app.css` 后刷新页面即可，服务每次请求都从磁盘读。
@@ -272,5 +334,6 @@ Mermaid 短标签漏转义、空圆节点、case 边标签重复、暗色主题�
 - [x] 交互式界面：左右联动编辑、点节点跳源码（`cflowchart serve`）
 - [ ] 按路径高亮（从入口到选中节点的路径着色）
 - [ ] VS Code 插件：右键函数直接出图
-- [ ] `--diff` 模式：对比两个版本函数的控制流差异（code review 场景）
+- [x] `--diff` 模式：对比两个版本函数的控制流差异（code review 场景）
+- [ ] 把 diff 接进 Web 界面（左右并排已在 `-F html` 里）
 - [ ] 圈复杂度 / 嵌套深度报告
