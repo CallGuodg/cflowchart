@@ -20,8 +20,14 @@ def _escape(text: str) -> str:
 
 
 def _wrap(text: str, width: int) -> str:
+    """Escape text and wrap it to ``width``, joining lines with ``<br/>``.
+
+    Every branch must run the text through :func:`_escape`.  Mermaid parses
+    labels as HTML-ish content, so a bare ``<`` (as in ``if (a < b)``) is
+    interpreted as the start of a tag and blows up the whole diagram.
+    """
     if len(text) <= width:
-        return text
+        return _escape(text)
     words = text.split(" ")
     lines: list[str] = []
     current = ""
@@ -41,7 +47,9 @@ def _wrap(text: str, width: int) -> str:
 def _node_decl(node, wrap: int) -> str:
     nid = f"n{node.id}"
     if node.kind is NodeKind.MERGE:
-        return f"    {nid}(({''}))"
+        # Mermaid rejects an empty circle (`n1(())`), but a junction needs to
+        # stay visually neutral -- a middle dot is the smallest legal content.
+        return f'    {nid}(("·"))'
 
     width = wrap // 2 if node.kind in (NodeKind.DECISION, NodeKind.LOOP, NodeKind.SWITCH) else wrap
     text = _wrap(node.label, width) if node.label else ""

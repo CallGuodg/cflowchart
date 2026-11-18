@@ -231,6 +231,29 @@ class RendererTests(unittest.TestCase):
         self.assertTrue(text.startswith("flowchart TD"))
         self.assertIn("-->", text)
 
+    def test_mermaid_escapes_angle_brackets_in_short_labels(self):
+        """Regression: short labels skipped escaping, so `<` broke the diagram.
+
+        Mermaid treats label content as HTML-ish, so a raw `<` from
+        `if (a < 3)` aborts rendering with "Syntax error in text".
+        """
+        cfg = flowchart("void f(int a){ if (a < 3) { x = 1; } }")
+        text = render_mermaid(cfg)
+        self.assertIn("#lt;", text)
+        self.assertNotIn('{"a < 3"}', text)
+
+    def test_mermaid_merge_node_is_not_an_empty_circle(self):
+        """Regression: `n1(())` is rejected by Mermaid's parser."""
+        cfg = flowchart("void f(int a){ if (a) { x = 1; } }")
+        text = render_mermaid(cfg)
+        self.assertNotIn("(())", text)
+        self.assertIn(("(" * 2), text)
+
+    def test_mermaid_escapes_quotes(self):
+        cfg = flowchart('void f(void){ puts("hi <there>"); }')
+        text = render_mermaid(cfg)
+        self.assertNotIn('["puts("', text)
+
     def test_validate_reports_nothing_for_clean_graph(self):
         self.assertEqual(self.cfg.validate(), [])
 
