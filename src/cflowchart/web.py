@@ -20,6 +20,7 @@ running it on a work machine does not expose anything to the network.
 from __future__ import annotations
 
 import json
+import sys
 import threading
 import time
 import webbrowser
@@ -34,7 +35,23 @@ from .ir import CFG
 from .parser import list_functions, parse_function_source, parse_source
 from .render.mermaid import render_mermaid
 
-ASSETS = Path(__file__).resolve().parent / "web_assets"
+def _assets_dir() -> Path:
+    """Where ``web_assets`` lives, whether running from source or a frozen exe.
+
+    PyInstaller unpacks a one-file build into ``sys._MEIPASS`` and rewrites
+    ``__file__`` for modules it extracted, but modules bundled into the PYZ
+    keep the original path.  Checking ``_MEIPASS`` explicitly means the UI
+    works in both cases without a second code path for the bundled layout.
+    """
+    base = getattr(sys, "_MEIPASS", None)
+    if base:
+        candidate = Path(base) / "cflowchart" / "web_assets"
+        if candidate.is_dir():
+            return candidate
+    return Path(__file__).resolve().parent / "web_assets"
+
+
+ASSETS = _assets_dir()
 # A 4 MB C file is already absurd; the baseline doubles what one request
 # carries, so the ceiling moves with it.
 MAX_BODY = 8 * 1024 * 1024
@@ -366,8 +383,13 @@ def serve(
         return 1
 
     actual_port = httpd.server_address[1]
-    url = f"http://{host}:{actual_port}/"
+    # Binding 0.0.0.0 is the deployment case: the useful address to open is
+    # loopback, not "0.0.0.0", which looks clickable and is not.
+    display = "127.0.0.1" if host in ("0.0.0.0", "::", "") else host
+    url = f"http://{display}:{actual_port}/"
     print(f"cflowchart web ui  ->  {url}")
+    if display != host:
+        print(f"listening on {host}:{actual_port} (reachable from other machines)")
     if not (ASSETS / "mermaid.min.js").is_file():
         print("warning: Mermaid bundle missing; the page will fall back to the CDN")
     print("press Ctrl+C to stop")

@@ -212,23 +212,54 @@ def render_dot(
     return "\n".join(lines) + "\n"
 
 
+# Where the installers put `dot` without touching PATH.  On Windows the
+# installer's "add to PATH" box is easy to miss, and a user who did install
+# Graphviz should not be told it is missing.
+_DOT_CANDIDATES = (
+    r"%ProgramFiles%\Graphviz\bin\dot.exe",
+    r"%ProgramFiles(x86)%\Graphviz\bin\dot.exe",
+    r"%LOCALAPPDATA%\Programs\Graphviz\bin\dot.exe",
+    "/opt/homebrew/bin/dot",
+    "/usr/local/bin/dot",
+    "/usr/bin/dot",
+)
+
+
+def _find_dot() -> str | None:
+    """Locate the Graphviz binary, on PATH or in a default install location."""
+    import os
+    import shutil
+
+    found = shutil.which("dot")
+    if found:
+        return found
+    for pattern in _DOT_CANDIDATES:
+        path = os.path.expandvars(pattern)
+        if "%" in path:          # the variable is unset; expandvars left it
+            continue
+        if os.path.isfile(path):
+            return path
+    return None
+
+
 def dot_to_svg(source: str) -> str:
     """Run Graphviz over DOT source.
 
     Raises :class:`RuntimeError` with install instructions when Graphviz is
     missing, rather than silently producing nothing.
     """
-    import shutil
     import subprocess
 
-    dot_binary = shutil.which("dot")
+    dot_binary = _find_dot()
     if dot_binary is None:
         raise RuntimeError(
-            "Graphviz 'dot' was not found on PATH. Install it and retry:\n"
+            "Graphviz 'dot' was not found. Install it and retry:\n"
             "  winget install --id Graphviz.Graphviz -e\n"
             "  choco install graphviz\n"
             "  apt install graphviz\n"
-            "Meanwhile `--format dot` and `--format mermaid` work without it."
+            "No Graphviz? `-F html --inline-mermaid` draws the same graph in a\n"
+            "self-contained page with Mermaid bundled, and `-F dot` / `-F mermaid`\n"
+            "emit source for other tools."
         )
 
     result = subprocess.run(

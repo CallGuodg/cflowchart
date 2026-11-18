@@ -201,6 +201,64 @@ def _diff(argv: list[str]) -> int:
     return 0
 
 
+def _doctor() -> int:
+    """Report whether this installation can actually do its job.
+
+    Written for the moment after someone unzips the release: the three things
+    that can be wrong are the bundled web assets, the tree-sitter extension,
+    and Graphviz.  Each is checked by using it, not by looking for a file.
+    """
+    from .web import ASSETS
+
+    healthy = True
+    if getattr(sys, "frozen", False):
+        installed_as = "frozen bundle"
+    elif any("site-packages" in entry for entry in sys.path):
+        installed_as = "installed package"
+    else:
+        installed_as = "source checkout"
+    print(f"cflowchart   {__version__}")
+    print(f"python       {sys.version.split()[0]}  ({installed_as})")
+    print(f"platform     {sys.platform}")
+
+    mermaid = ASSETS / "mermaid.min.js"
+    if (ASSETS / "app.html").is_file() and mermaid.is_file():
+        print(f"web assets   ok  ({ASSETS}, mermaid {mermaid.stat().st_size / 1024 / 1024:.1f} MB)")
+    else:
+        healthy = False
+        print(f"web assets   MISSING at {ASSETS}  -- the editor will not render")
+
+    try:
+        from importlib.metadata import version as pkg_version
+
+        ts = pkg_version("tree-sitter")
+        tsc = pkg_version("tree-sitter-c")
+    except Exception:  # metadata is not always bundled; the parse below is the real test
+        ts = tsc = "?"
+
+    try:
+        info, offset, _ = parse_function_source("int f(int x){ if (x) return 1; return 0; }")
+        cfg = build_cfg(info, line_offset=offset)
+        print(f"parser       ok  (tree-sitter {ts}, tree-sitter-c {tsc}; "
+              f"{len(cfg.nodes)} nodes from a one-line function)")
+    except Exception as exc:
+        healthy = False
+        print(f"parser       FAILED  tree-sitter {ts}/{tsc}: {exc}")
+
+    from .render.dot import _find_dot
+
+    dot_binary = _find_dot()
+    if dot_binary:
+        print(f"graphviz     ok  ({dot_binary})")
+    else:
+        print("graphviz     not found  -- only -F svg needs it; "
+              "-F mermaid, -F html and `serve` work without it")
+
+    print()
+    print("ready" if healthy else "problems found -- see the lines marked FAILED/MISSING")
+    return 0 if healthy else 1
+
+
 def _serve(argv: list[str]) -> int:
     """Entry point for ``cflowchart serve``."""
     from .web import serve
@@ -233,10 +291,17 @@ def main(argv: list[str] | None = None) -> int:
         pass
 
     argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv and getattr(sys, "frozen", False):
+        # Double-clicked from Explorer.  A usage message would flash past in a
+        # console that closes with the process; the editor is what a person
+        # who double-clicks wants, and it keeps the window open while serving.
+        return _serve([])
     if argv and argv[0] == "serve":
         return _serve(argv[1:])
     if argv and argv[0] == "diff":
         return _diff(argv[1:])
+    if argv and argv[0] == "doctor":
+        return _doctor()
 
     args = build_arg_parser().parse_args(argv)
     source, label = _read_input(args.source)
