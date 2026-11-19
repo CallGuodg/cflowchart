@@ -19,8 +19,8 @@ docker compose up -d --build
 不想用 compose：
 
 ```bash
-docker build -t cflowchart:0.5.0 .
-docker run -d --name cflowchart -p 8765:8765 --restart unless-stopped cflowchart:0.5.0
+docker build -t cflowchart:0.5.1 .
+docker run -d --name cflowchart -p 8765:8765 --restart unless-stopped cflowchart:0.5.1
 ```
 
 查看日志、停止：
@@ -35,7 +35,7 @@ docker compose down
 ## 方式二：直接 pip 安装（有 Python 3.9+ 的机器）
 
 ```bash
-python -m pip install cflowchart-0.5.0-py3-none-any.whl
+python -m pip install cflowchart-0.5.1-py3-none-any.whl
 cflowchart serve --host 0.0.0.0 --port 8765 --no-browser
 ```
 
@@ -71,11 +71,54 @@ sudo systemctl enable --now cflowchart
 在一台装了 Python 的 Windows 机器上：
 
 ```powershell
-pip install cflowchart-0.5.0-py3-none-any.whl
+pip install cflowchart-0.5.1-py3-none-any.whl
 cflowchart serve --host 0.0.0.0 -p 8765 --no-browser
 ```
 
 同事访问 `http://<这台机器的IP>:8765/` 。
+
+---
+
+## Windows 客户端：exe 被「智能应用控制」拦住了
+
+双击 `cflowchart.exe` 弹出这个框，说明这台机器开了 **Smart App Control
+（智能应用控制）**，并且处于强制模式：
+
+> 智能应用控制已阻止可能不安全的应用……因为无法验证其发布者
+
+它的判定规则（和旧版 Win10 的「右键 → 解除锁定」完全不同）：
+
+| | 说明 |
+|---|---|
+| 判据 | 代码签名 + 微软信誉库，二者缺一不可 |
+| 范围 | 所有未签名的 PE，**包括本机刚编译出来的** |
+| 白名单 | **没有**。注册表、组策略、杀软例外都加不进去 |
+| 状态 | Win11 22H2+ 新装机默认开启，默认强制 |
+
+所以这不是打包缺陷，是 Windows 对未签名程序的一贯态度。三条出路：
+
+**1. 不走 exe，用 `start-web.bat`（推荐）**
+
+两个 zip 里都带了这个启动器。双击它，脚本会按顺序找：当前 Python 里
+已装的同版本包 → 同目录的 whl → 旁边的源码树，然后用
+`python -m cflowchart.cli serve` 起服务。同一份代码、同样的 Web UI、
+同样的命令行参数，只是少了 PyInstaller 引导层，因此不受该策略约束。
+
+**2. 关闭智能应用控制**
+
+设置 → 隐私和安全性 → Windows 安全中心 → 应用和浏览器控制 →
+智能应用控制 → 关闭。注意：**关闭后只能重装系统才能重新开启**。
+公司电脑一般由 IT 策略托管，改不了，也不建议为内部工具去动它。
+
+**3. 代码签名证书**
+
+内部工具不值得。若将来要对外分发，需要 OV/EV 代码签名证书
+（EV 有硬件令牌或云签名服务），并且签名后仍需积累信誉才会被
+SmartScreen / SAC 放行。
+
+**不成立的做法**（省得再试）：改 exe 文件名、换存放目录、
+加杀软排除项、右键属性里勾「解除锁定」、以管理员身份运行、
+用自签证书签名。
 
 ---
 
