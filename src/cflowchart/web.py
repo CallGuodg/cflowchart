@@ -31,6 +31,7 @@ from typing import Any
 from . import __version__
 from .cfg import build_cfg
 from .diff import SAME, DiffResult, diff_cfgs, render_diff_text
+from .interface import extract_interface, node_tints
 from .ir import CFG
 from .parser import list_functions, parse_function_source, parse_source
 from .render.mermaid import render_mermaid
@@ -207,6 +208,14 @@ def analyse(
         return {"ok": False, "error": str(exc), "functions": _function_summary(source)}
     cfg.source_file = "<editor>"
 
+    # A malformed declaration must never cost the diagram: an interface table
+    # is a reading aid, the graph is the deliverable.
+    try:
+        interface = extract_interface(info, line_offset=offset)
+    except Exception:  # pragma: no cover - defensive
+        interface = None
+    tints = node_tints(interface, cfg) if interface is not None else None
+
     diff: dict[str, Any] | None = None
     highlight: dict[str, list[int]] | None = None
     ghosts = None
@@ -220,7 +229,9 @@ def analyse(
             highlight = result.highlight()
             ghosts = [n for n in result.removed_nodes() if n.label]
 
-    diagram = render_mermaid(cfg, wrap=wrap, style=True, highlight=highlight, removed=ghosts)
+    diagram = render_mermaid(
+        cfg, wrap=wrap, style=True, highlight=highlight, removed=ghosts, tint=tints
+    )
 
     signature = next((f.signature for f in functions if f.name == info.name), info.signature)
     return {
@@ -233,6 +244,7 @@ def analyse(
         "stats": cfg.statistics(),
         "warnings": cfg.validate(),
         "diff": diff,
+        "interface": interface.to_dict() if interface is not None else None,
         "nodes": [
             {"id": n.id, "kind": n.kind.value, "start_line": n.start_line, "end_line": n.end_line}
             for n in cfg.nodes

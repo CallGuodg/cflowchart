@@ -51,6 +51,32 @@
                   aria-label="C 源代码"></textarea>
       </div>
     </div>
+
+    <section class="iface" id="iface" hidden>
+      <div class="iface-head">
+        <span class="pane-title">接口变量</span>
+        <span class="meta" id="ifaceMeta">—</span>
+        <span class="grow"></span>
+        <span class="legend" aria-hidden="true">
+          <i class="sw in"></i>输入
+          <i class="sw out"></i>输出
+          <i class="sw both"></i>读写
+        </span>
+        <button id="btnCopyTsv" class="btn tiny" title="制表符分隔，直接粘进 Excel / WPS">复制表格</button>
+        <button id="btnCopyMd" class="btn tiny" title="Markdown 表格，贴进文档或 PR">MD</button>
+        <button id="btnIfaceToggle" class="btn tiny icon" aria-expanded="true"
+                title="收起 / 展开接口表">▾</button>
+      </div>
+      <div class="iface-body" id="ifaceBody">
+        <table class="iface-table">
+          <thead>
+            <tr><th>名称</th><th>类型</th><th>方向</th><th>说明</th></tr>
+          </thead>
+          <tbody id="ifaceRows"></tbody>
+        </table>
+        <p class="iface-empty" id="ifaceEmpty" hidden>当前函数没有参数，也没有返回值。</p>
+      </div>
+    </section>
   </section>
 
   <div class="splitter" id="splitter" role="separator" aria-orientation="vertical"

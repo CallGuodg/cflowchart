@@ -24,6 +24,7 @@
     theme: 'cf.theme',
     split: 'cf.split',
     mode: 'cf.mode',
+    iface: 'cf.iface',
   };
 
   const code = $('code');
@@ -55,12 +56,20 @@
   const diffDrawer = $('diffDrawer');
   const diffList = $('diffList');
   const diffMeta = $('diffMeta');
+  const iface = $('iface');
+  const ifaceMeta = $('ifaceMeta');
+  const ifaceRows = $('ifaceRows');
+  const ifaceEmpty = $('ifaceEmpty');
 
   const state = {
     func: null,
     functions: [],
     nodes: [],
     mermaid: '',
+    // interface of the function currently drawn: parameters, directions and
+    // the span the highlight may touch.  Comes from the server, never guessed
+    // here, so the table and the diagram can never disagree.
+    iface: null,
     theme: localStorage.getItem(STORE.theme) ||
       (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'),
     mode: localStorage.getItem(STORE.mode) === 'manual' ? 'manual' : 'live',
@@ -96,39 +105,93 @@
   }
 
   // ------------------------------------------------------------ highlighting
-  const C_RE = new RegExp(
-    String.raw`(\/\*[\s\S]*?\*\/|\/\/[^\n]*)` +
-    String.raw`|(^[ \t]*#[ \t]*\w+)` +
-    String.raw`|("(?:\\.|[^"\\\n])*")` +
-    String.raw`|('(?:\\.|[^'\\\n])*')` +
-    String.raw`|(\b(?:0[xX][0-9a-fA-F]+|\d+\.?\d*(?:[eE][-+]?\d+)?[fFuUlL]*)\b)` +
-    String.raw`|(\b(?:if|else|for|while|do|switch|case|default|break|continue|return|goto|sizeof)\b)` +
-    String.raw`|(\b(?:void|char|short|int|long|float|double|signed|unsigned|const|volatile|static|extern|register|inline|struct|union|enum|typedef|restrict|auto|bool|_Bool)\b)` +
-    String.raw`|(\b[A-Za-z_]\w*(?=\s*\())`,
-    'gm'
-  );
+  // One alternation per token class.  The interface-variable group is spliced
+  // in only when there is something to colour, and it sits *after* comments
+  // and strings so a parameter name inside `"..."` stays a string.
+  const C_COMMENT = String.raw`\/\*[\s\S]*?\*\/|\/\/[^\n]*`;
+  const C_PRE = String.raw`^[ \t]*#[ \t]*\w+`;
+  const C_STR = String.raw`"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'`;
+  const C_NUM = String.raw`\b(?:0[xX][0-9a-fA-F]+|\d+\.?\d*(?:[eE][-+]?\d+)?[fFuUlL]*)\b`;
+  const C_CTL = String.raw`\b(?:if|else|for|while|do|switch|case|default|break|continue|return|goto|sizeof)\b`;
+  const C_KEY = String.raw`\b(?:void|char|short|int|long|float|double|signed|unsigned|const|volatile|static|extern|register|inline|struct|union|enum|typedef|restrict|auto|bool|_Bool)\b`;
+  const C_FN = String.raw`\b[A-Za-z_]\w*(?=\s*\()`;
 
-  function highlightC(source) {
+  function buildCodeRegex(names) {
+    const parts = [
+      ['tok-com', C_COMMENT],
+      ['tok-pre', C_PRE],
+      ['tok-str', C_STR],
+    ];
+    if (names && names.length) {
+      // `\b` is enough: every name here is a C identifier, so the boundary is
+      // between a word char and a non-word char by construction.
+      parts.push(['var', String.raw`\b(?:` + names.join('|') + String.raw`)\b`]);
+    }
+    parts.push(['tok-num', C_NUM], ['tok-ctl', C_CTL], ['tok-key', C_KEY], ['tok-fn', C_FN]);
+    return {
+      re: new RegExp(parts.map((part) => '(' + part[1] + ')').join('|'), 'gm'),
+      classes: parts.map((part) => part[0]),
+    };
+  }
+
+  const PLAIN_CODE = buildCodeRegex([]);
+
+  function paintSegment(text, regex, classes, dirs) {
+    if (!text) return '';
+    if (!regex) return escapeHtml(text);
     let out = '';
     let last = 0;
     let match;
-    C_RE.lastIndex = 0;
-    while ((match = C_RE.exec(source)) !== null) {
-      if (match.index > last) out += escapeHtml(source.slice(last, match.index));
-      const text = match[0];
-      const cls = match[1] ? 'tok-com'
-        : match[2] ? 'tok-pre'
-        : (match[3] || match[4]) ? 'tok-str'
-        : match[5] ? 'tok-num'
-        : match[6] ? 'tok-ctl'
-        : match[7] ? 'tok-key'
-        : 'tok-fn';
-      out += '<span class="' + cls + '">' + escapeHtml(text) + '</span>';
-      last = match.index + text.length;
-      if (text.length === 0) C_RE.lastIndex++;  // paranoia: never loop forever
+    regex.lastIndex = 0;
+    while ((match = regex.exec(text)) !== null) {
+      if (match.index > last) out += escapeHtml(text.slice(last, match.index));
+      const token = match[0];
+      let cls = '';
+      for (let i = 0; i < classes.length; i++) {
+        if (match[i + 1] !== undefined) { cls = classes[i]; break; }
+      }
+      if (cls === 'var') cls = 'tok-' + (dirs.get(token) || 'in');
+      out += '<span class="' + cls + '">' + escapeHtml(token) + '</span>';
+      last = match.index + token.length;
+      if (token.length === 0) regex.lastIndex++;  // paranoia: never loop forever
     }
-    out += escapeHtml(source.slice(last));
-    return out + '\n';
+    return out + escapeHtml(text.slice(last));
+  }
+
+  /** name -> direction, for every parameter of the function on screen. */
+  function interfaceDirs() {
+    const dirs = new Map();
+    const info = state.iface;
+    if (!info) return dirs;
+    (info.params || []).forEach((param) => {
+      if (param.dir !== 'unused') dirs.set(param.name, param.dir);
+    });
+    return dirs;
+  }
+
+  /** Character offsets of the drawn function, so other functions stay plain. */
+  function functionSpan(source) {
+    const info = state.iface;
+    if (!info || !info.start_line || !info.end_line) return null;
+    const starts = [0];
+    for (let i = 0; i < source.length; i++) {
+      if (source.charCodeAt(i) === 10) starts.push(i + 1);
+    }
+    const from = starts[Math.min(Math.max(info.start_line - 1, 0), starts.length - 1)];
+    const to = info.end_line < starts.length ? starts[info.end_line] : source.length;
+    return to > from ? { from, to } : null;
+  }
+
+  function highlightC(source) {
+    const dirs = interfaceDirs();
+    const span = dirs.size ? functionSpan(source) : null;
+    if (!span) return paintSegment(source, PLAIN_CODE.re, PLAIN_CODE.classes, dirs) + '\n';
+
+    const { re, classes } = buildCodeRegex(Array.from(dirs.keys()));
+    return paintSegment(source.slice(0, span.from), PLAIN_CODE.re, PLAIN_CODE.classes, dirs) +
+      paintSegment(source.slice(span.from, span.to), re, classes, dirs) +
+      paintSegment(source.slice(span.to), PLAIN_CODE.re, PLAIN_CODE.classes, dirs) +
+      '\n';
   }
 
   function redrawEditor() {
@@ -331,6 +394,9 @@
       state.hasDiagram = false;
       state.shown = { source: '', func: null };
       state.baseline = null;
+      state.iface = null;
+      renderInterface(null);
+      redrawEditor();
       hideDiff();
       clearDirty();
       placeholder.hidden = false;
@@ -392,6 +458,12 @@
     }
     if (payload.note) toast(payload.note);
     mermaidText.textContent = state.mermaid;
+
+    // The table and the code highlight both follow the *rendered* function,
+    // not the buffer: in manual mode the diagram is a snapshot, and an
+    // interface read from half-typed text would contradict it.
+    renderInterface(payload.interface || null);
+    redrawEditor();
 
     const stats = payload.stats || {};
     const summary = (stats.nodes || 0) + ' 节点 · ' + (stats.edges || 0) + ' 边 · ' +
@@ -460,6 +532,105 @@
       funcSelect.value = state.func;
     }
   }
+
+  // ------------------------------------------------------- interface variables
+  // The server already classified each parameter (in / out / inout / unused):
+  // "out" means the body writes *through* it, which is a property of the code,
+  // not of the pointer syntax.  The page only formats and copies.
+  function renderInterface(info) {
+    state.iface = info || null;
+    iface.hidden = !info;
+    if (!info) {
+      ifaceRows.innerHTML = '';
+      return;
+    }
+
+    const rows = info.rows || [];
+    const counts = info.counts || {};
+    const bits = [];
+    if (counts.in) bits.push(counts.in + ' 输入');
+    if (counts.out) bits.push(counts.out + ' 输出');
+    if (counts.inout) bits.push(counts.inout + ' 读写');
+    if (counts.unused) bits.push(counts.unused + ' 未使用');
+    bits.push(info.returns_value ? '返回 ' + (info.return_type || '?') : '无返回值');
+    ifaceMeta.textContent = bits.join(' · ');
+
+    ifaceEmpty.hidden = rows.length > 0;
+    ifaceRows.innerHTML = rows.map((row) => {
+      const line = row.line ? ' data-line="' + row.line + '"' : '';
+      return '<tr class="dir-' + row.dir + '"' + line + '>' +
+        '<td class="iv-name">' + escapeHtml(row.name) + '</td>' +
+        '<td class="iv-type">' + escapeHtml(row.type || '—') + '</td>' +
+        '<td><span class="dir-tag ' + row.dir + '">' + escapeHtml(row.label) + '</span></td>' +
+        '<td class="iv-note">' + escapeHtml(row.note || '') + '</td>' +
+        '</tr>';
+    }).join('');
+  }
+
+  function interfaceTsv() {
+    const info = state.iface;
+    if (!info) return '';
+    const lines = ['名称\t类型\t方向\t说明'];
+    (info.rows || []).forEach((row) => {
+      lines.push([row.name, row.type || '', row.label, row.note || ''].join('\t'));
+    });
+    return lines.join('\n');
+  }
+
+  function interfaceMarkdown() {
+    const info = state.iface;
+    if (!info) return '';
+    const cell = (text) => String(text == null ? '' : text).replace(/\|/g, '\\|');
+    const lines = [
+      '### ' + (info.function || '') + ' 接口变量',
+      '',
+      '| 名称 | 类型 | 方向 | 说明 |',
+      '| --- | --- | --- | --- |',
+    ];
+    (info.rows || []).forEach((row) => {
+      lines.push('| `' + cell(row.name) + '` | `' + cell(row.type || '') + '` | ' +
+        cell(row.label) + ' | ' + cell(row.note || '') + ' |');
+    });
+    return lines.join('\n');
+  }
+
+  async function copyText(text, okMessage) {
+    if (!text) {
+      toast('还没有可复制的接口表');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(okMessage);
+    } catch (err) {
+      toast('复制失败，请手动选中表格');
+    }
+  }
+
+  function setIfaceCollapsed(collapsed) {
+    iface.classList.toggle('collapsed', collapsed);
+    $('btnIfaceToggle').setAttribute('aria-expanded', String(!collapsed));
+    try { localStorage.setItem(STORE.iface, collapsed ? '1' : '0'); } catch (err) { /* ignore */ }
+  }
+
+  $('btnCopyTsv').addEventListener('click', () => {
+    copyText(interfaceTsv(), '已复制接口表（可直接粘进 Excel）');
+  });
+
+  $('btnCopyMd').addEventListener('click', () => {
+    copyText(interfaceMarkdown(), '已复制 Markdown 表格');
+  });
+
+  $('btnIfaceToggle').addEventListener('click', () => {
+    setIfaceCollapsed(!iface.classList.contains('collapsed'));
+  });
+
+  ifaceRows.addEventListener('click', (event) => {
+    const row = event.target.closest('tr[data-line]');
+    if (!row) return;
+    const line = Number(row.dataset.line);
+    if (line) focusLines(line, line);
+  });
 
   // ------------------------------------------------------------ version diff
   // The server paints the diff onto the current graph (green / amber / blue
@@ -972,6 +1143,9 @@
   async function boot() {
     applyTheme();
     setMode(state.mode, false);
+    try {
+      if (localStorage.getItem(STORE.iface) === '1') setIfaceCollapsed(true);
+    } catch (err) { /* private mode: ignore */ }
 
     let restored = null;
     try { restored = localStorage.getItem(STORE.source); } catch (err) { restored = null; }

@@ -71,3 +71,27 @@ int wait_for_pfc_ready(uint32_t timeout_ms)
 
     return 0;
 }
+
+/* 接口演示：三种方向在同一个函数里都出现
+ *   vbus  只读            -> 输入
+ *   soc   先读后写        -> 读写
+ *   fault 只写            -> 输出
+ *   返回值                -> 输出
+ */
+int obc_status(float vbus, float *soc, uint16_t *fault)
+{
+    uint16_t flags = 0;
+
+    if (vbus < 9.0f) {
+        flags |= FAULT_UVLO;
+    }
+    if (vbus > VOUT_MAX) {
+        flags |= FAULT_OV;
+    }
+
+    *soc = (*soc < 1.0f) ? *soc + 0.01f : 1.0f;
+    *fault = flags;
+
+    return flags == 0 ? 0 : -1;
+}
+

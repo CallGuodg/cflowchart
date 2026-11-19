@@ -49,7 +49,7 @@ class AnalyseTests(unittest.TestCase):
     def test_function_list_is_complete(self):
         result = analyse(demo_source())
         names = [f["name"] for f in result["functions"]]
-        self.assertEqual(names, ["obc_step", "wait_for_pfc_ready"])
+        self.assertEqual(names, ["obc_step", "wait_for_pfc_ready", "obc_status"])
 
     def test_explicit_function_selection(self):
         result = analyse(demo_source(), function="wait_for_pfc_ready")

@@ -40,6 +40,13 @@
   --chg-soft: #fde68a;
   --flo: #1d4ed8;
   --flo-soft: #dbeafe;
+
+  /* interface variables.  Pale on purpose: these fills sit behind the code,
+     so anything stronger would fight the syntax colours for attention. */
+  --io-in: #2563eb;
+  --io-in-soft: #dbeafe;
+  --io-out: #16a34a;
+  --io-out-soft: #dcfce7;
 }
 
 html[data-theme="dark"] {
@@ -74,6 +81,11 @@ html[data-theme="dark"] {
   --chg-soft: rgba(251, 191, 36, .16);
   --flo: #93c5fd;
   --flo-soft: rgba(147, 197, 253, .18);
+
+  --io-in: #93c5fd;
+  --io-in-soft: rgba(96, 165, 250, .22);
+  --io-out: #86efac;
+  --io-out-soft: rgba(74, 222, 128, .18);
 }
 
 * { box-sizing: border-box; }
@@ -324,6 +336,121 @@ body { display: flex; flex-direction: column; }
 .tok-com { color: var(--tok-com); font-style: italic; }
 .tok-fn  { color: var(--tok-fn); }
 .tok-pre { color: var(--tok-pre); }
+
+/* Interface variables.  Background and underline only -- no padding, no
+   border: the highlight layer sits pixel-for-pixel under the textarea, so any
+   box metric would slide the two out of alignment. */
+.tok-in { background: var(--io-in-soft); border-radius: 2px; }
+.tok-out { background: var(--io-out-soft); border-radius: 2px; }
+/* Read-write: blue background with a green underline, the same encoding the
+   diagram uses (blue fill, green border) for the same parameter. */
+.tok-inout {
+  background: var(--io-in-soft);
+  border-radius: 2px;
+  text-decoration: underline 2px var(--io-out);
+  text-underline-offset: 2px;
+}
+
+/* ---------------- interface panel ---------------- */
+.iface {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: 40%;
+  border-top: 1px solid var(--border);
+  background: var(--panel-2);
+}
+.iface.collapsed { max-height: none; }
+.iface.collapsed .iface-body { display: none; }
+.iface.collapsed #btnIfaceToggle { transform: rotate(-90deg); }
+
+.iface-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  flex: 0 0 auto;
+  border-bottom: 1px solid var(--border);
+}
+.iface-head .meta { color: var(--faint); font-size: 11.5px; font-family: var(--mono); }
+
+.legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.legend .sw {
+  width: 10px; height: 10px;
+  border-radius: 3px;
+  display: inline-block;
+  margin-left: 4px;
+}
+.legend .sw.in { background: var(--io-in-soft); border: 1px solid var(--io-in); }
+.legend .sw.out { background: var(--io-out-soft); border: 1px solid var(--io-out); }
+.legend .sw.both { background: var(--io-in-soft); border: 2px solid var(--io-out); }
+
+.iface-body { overflow: auto; min-height: 0; padding: 0 10px 8px; }
+
+.iface-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+  font-family: var(--mono);
+}
+.iface-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  text-align: left;
+  font-weight: 600;
+  font-size: 11px;
+  color: var(--faint);
+  background: var(--panel-2);
+  padding: 5px 6px 4px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.iface-table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.iface-table tbody tr:last-child td { border-bottom: 0; }
+.iface-table tbody tr[data-line] { cursor: pointer; }
+.iface-table tbody tr[data-line]:hover td { background: var(--accent-soft); }
+.iv-name { font-weight: 600; color: var(--text); white-space: nowrap; }
+.iv-type { color: var(--muted); }
+.iv-note { color: var(--faint); font-family: var(--ui); }
+.iface-table tr.dir-out .iv-name { color: var(--io-out); }
+.iface-table tr.dir-inout .iv-name { color: var(--io-in); }
+.iface-table tr.dir-unused .iv-name { color: var(--faint); font-weight: 400; }
+.iface-table tr.dir-none .iv-name { color: var(--faint); font-weight: 400; }
+
+.dir-tag {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 9px;
+  font-family: var(--ui);
+  font-size: 10.5px;
+  line-height: 1.5;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+.dir-tag.in { color: var(--io-in); background: var(--io-in-soft); border-color: var(--io-in); }
+.dir-tag.out { color: var(--io-out); background: var(--io-out-soft); border-color: var(--io-out); }
+.dir-tag.inout {
+  color: var(--io-in);
+  background: var(--io-in-soft);
+  border-color: var(--io-out);
+}
+.dir-tag.unused, .dir-tag.none { color: var(--faint); background: transparent; border-color: var(--border-strong); }
+
+.iface-empty { color: var(--faint); font-size: 11.5px; padding: 10px 2px; margin: 0; }
 
 /* ---------------- flowchart viewport ---------------- */
 .viewport {

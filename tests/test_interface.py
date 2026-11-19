@@ -1,0 +1,253 @@
+"""Tests for the interface-variable extraction.
+
+The rules worth locking down are the ones that decide *direction*, because
+that is the only part with a judgement call in it: writing through a pointer
+is an output, rebinding the pointer is not, and a name that never appears is
+not an input just because it is in the signature.
+"""
+
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from cflowchart.cfg import build_cfg  # noqa: E402
+from cflowchart.interface import extract_interface, mentions, node_tints  # noqa: E402
+from cflowchart.parser import parse_function_source  # noqa: E402
+from cflowchart.render.mermaid import render_mermaid  # noqa: E402
+from cflowchart.web import analyse  # noqa: E402
+
+
+def interface_of(source: str, name: str | None = None):
+    info, offset, _ = parse_function_source(source, name=name)
+    return extract_interface(info, offset)
+
+
+def dirs(source: str) -> dict[str, str]:
+    iface = interface_of(source)
+    return {param.name: param.direction for param in iface.params}
+
+
+class DirectionTests(unittest.TestCase):
+    def test_a_plain_parameter_is_an_input(self):
+        self.assertEqual(
+            dirs("void f(int a, float b) { int c = a + (int) b; (void) c; }"),
+            {"a": "in", "b": "in"},
+        )
+
+    def test_writing_through_a_pointer_makes_it_an_output(self):
+        self.assertEqual(
+            dirs("void f(float *err) { *err = 1.0f; }"),
+            {"err": "out"},
+        )
+
+    def test_read_then_written_is_read_write(self):
+        self.assertEqual(
+            dirs("void f(int *acc) { if (*acc < 10) { *acc += 1; } }"),
+            {"acc": "inout"},
+        )
+
+    def test_member_and_index_writes_count_as_outputs(self):
+        self.assertEqual(
+            dirs("void f(struct cfg *c, int *buf) { c->limit = 3; buf[0] = 1; }"),
+            {"c": "out", "buf": "out"},
+        )
+
+    def test_increment_through_a_pointer_reads_and_writes(self):
+        self.assertEqual(dirs("void f(int *count) { (*count)++; }"), {"count": "inout"})
+
+    def test_compound_assignment_reads_the_pointee(self):
+        # `*acc += 1` is a read-modify-write of the caller's value, even though
+        # the parameter name never appears on its own.
+        self.assertEqual(dirs("void f(int *acc) { *acc += 1; }"), {"acc": "inout"})
+
+    def test_incrementing_a_value_parameter_is_not_an_output(self):
+        # `n++` touches the local copy; the caller sees nothing.
+        params = interface_of("void f(int n) { n++; (void) n; }").params
+        self.assertEqual(params[0].direction, "in")
+        self.assertTrue(params[0].local_write)
+
+    def test_rebinding_the_pointer_is_not_an_output(self):
+        # `p = q` moves the local copy; the caller's memory never changes.
+        params = interface_of("int f(int *p, int *q) { p = q; return *p; }").params
+        by_name = {param.name: param for param in params}
+        self.assertEqual(by_name["p"].direction, "in")
+        self.assertTrue(by_name["p"].local_write)
+        self.assertIn("不影响调用方", by_name["p"].note())
+
+    def test_a_write_to_a_by_value_struct_is_local(self):
+        params = interface_of("void f(struct cfg c) { c.limit = 3; }").params
+        self.assertEqual(params[0].direction, "unused")
+        self.assertTrue(params[0].local_write)
+
+    def test_a_parameter_never_used_is_marked_unused(self):
+        params = interface_of("void f(int used, int stale) { (void) used; }").params
+        by_name = {param.name: param for param in params}
+        self.assertEqual(by_name["stale"].direction, "unused")
+        self.assertEqual(by_name["stale"].label, "未使用")
+
+    def test_output_wins_over_input_when_both_apply(self):
+        # A node that both reads and writes a parameter is still "where data
+        # leaves the function", which is what the colour has to say.
+        info, offset, _ = parse_function_source("void f(int *p) { *p = *p + 1; }")
+        iface = extract_interface(info, offset)
+        cfg = build_cfg(info, line_offset=offset)
+        tints = node_tints(iface, cfg)
+        write_node = next(n for n in cfg.nodes if n.label.startswith("*p ="))
+        self.assertEqual(tints.get(write_node.id), "both")
+
+
+class TypeTests(unittest.TestCase):
+    def test_qualifiers_and_pointers_survive(self):
+        params = interface_of("void f(const char *name, char **argv) { (void) name; (void) argv; }").params
+        self.assertEqual([param.type for param in params], ["const char *", "char **"])
+
+    def test_struct_pointer_keeps_its_tag(self):
+        params = interface_of("void f(struct cfg *c) { c->x = 1; }").params
+        self.assertEqual(params[0].type, "struct cfg *")
+
+    def test_array_and_function_pointer_declarations(self):
+        params = interface_of(
+            "void f(int arr[4], void (*cb)(int)) { arr[0] = 1; cb(0); }"
+        ).params
+        self.assertEqual([param.type for param in params], ["int[4]", "void (*)(int)"])
+
+    def test_void_parameter_list_is_empty(self):
+        self.assertEqual(interface_of("void f(void) { }").params, [])
+
+
+class ReturnTests(unittest.TestCase):
+    def test_return_value_is_the_output_row(self):
+        iface = interface_of("int f(int a) { if (a) { return 1; } return a; }")
+        rows = iface.to_row_set()
+        self.assertEqual(rows[-1]["name"], "return")
+        self.assertEqual(rows[-1]["dir"], "out")
+        self.assertEqual(rows[-1]["type"], "int")
+        self.assertIn("1", rows[-1]["note"])
+
+    def test_void_function_has_no_return_row(self):
+        iface = interface_of("void f(int a) { (void) a; return; }")
+        self.assertFalse(iface.returns_value)
+        self.assertEqual([row["name"] for row in iface.to_row_set()], ["a"])
+
+    def test_a_function_without_parameters_or_value_produces_no_rows(self):
+        self.assertEqual(interface_of("void f(void) { }").to_row_set(), [])
+
+
+class RowTests(unittest.TestCase):
+    def test_rows_carry_labels_the_table_can_print(self):
+        rows = interface_of(
+            "int f(int in, float *out, int *rw) { *out = 1; *rw += in; return 0; }"
+        ).to_row_set()
+        labels = {row["name"]: row["label"] for row in rows}
+        self.assertEqual(labels["in"], "输入")
+        self.assertEqual(labels["out"], "输出")
+        self.assertEqual(labels["rw"], "读写")
+
+    def test_line_numbers_follow_a_wrapped_snippet(self):
+        # A bare statement block is wrapped in a synthetic function; the table
+        # must still point at the line the user pasted.
+        snippet = analyse("if (x) {\n    *p = 1;\n}\n")
+        self.assertTrue(snippet["ok"])
+        self.assertEqual(snippet["interface"]["params"], [])
+
+        wrapped = analyse("int f(int a)\n{\n    return a;\n}\n")
+        # Row points at the first use, which is line 3 for the pasted text --
+        # not line 4, which is where it would be inside the wrapper.
+        self.assertEqual(wrapped["interface"]["rows"][0]["line"], 3)
+
+
+class TintTests(unittest.TestCase):
+    SOURCE = """
+int ctrl(int target, float *err, int *gain)
+{
+    *err = 0.0f;
+    if (target > 100) {
+        return -1;
+    }
+    *gain = target * 2;
+    return 0;
+}
+"""
+
+    BOTH = """
+int clamp(int *level, int max)
+{
+    if (*level > max) {
+        *level = max;
+    }
+    return *level;
+}
+"""
+
+    def tints(self, source):
+        info, offset, _ = parse_function_source(source)
+        iface = extract_interface(info, offset)
+        cfg = build_cfg(info, line_offset=offset)
+        return iface, cfg, node_tints(iface, cfg)
+
+    def test_nodes_are_tinted_by_the_variables_they_touch(self):
+        _, cfg, tints = self.tints(self.SOURCE)
+        kinds = {cfg.node(node_id).kind.value: level for node_id, level in tints.items()}
+        self.assertEqual(kinds.get("decision"), "in")
+        self.assertIn("out", kinds.values())
+
+    def test_a_read_write_parameter_tints_its_nodes_as_both(self):
+        _, cfg, tints = self.tints(self.BOTH)
+        labels = {cfg.node(node_id).label: level for node_id, level in tints.items()}
+        self.assertEqual(labels.get("*level = max"), "both")
+        self.assertEqual(labels.get("*level > max"), "both")
+
+    def test_terminators_are_left_alone(self):
+        _, _, tints = self.tints(self.SOURCE)
+        self.assertNotIn(0, tints)  # entry carries the signature
+        self.assertNotIn(1, tints)  # exit
+
+    def test_whole_identifier_match_only(self):
+        self.assertTrue(mentions("if (out > 0)", "out"))
+        self.assertFalse(mentions("outer = out2;", "out"))
+
+    def test_mermaid_declares_the_tint_classes(self):
+        _, cfg, tints = self.tints(self.BOTH)
+        text = render_mermaid(cfg, tint=tints)
+        self.assertIn("classDef iovar_both", text)
+
+    def test_mermaid_uses_the_three_directions(self):
+        _, cfg, tints = self.tints(self.SOURCE)
+        text = render_mermaid(cfg, tint=tints)
+        self.assertIn("classDef iovar_in", text)
+        self.assertIn("classDef iovar_out", text)
+
+    def test_a_diff_wins_over_a_tint_for_the_same_node(self):
+        _, cfg, tints = self.tints(self.SOURCE)
+        target = next(iter(tints))
+        text = render_mermaid(cfg, highlight={"added": [target]}, tint=tints)
+        self.assertIn(f"class n{target} dadded", text)
+        self.assertNotIn(f"n{target} iovar_", text)
+
+
+class PayloadTests(unittest.TestCase):
+    def test_the_web_payload_carries_the_interface(self):
+        result = analyse("int f(int a, float *b) { *b = a; return 1; }")
+        self.assertTrue(result["ok"])
+        iface = result["interface"]
+        self.assertEqual(iface["function"], "f")
+        self.assertEqual(iface["counts"]["in"], 1)
+        self.assertEqual(iface["counts"]["out"], 1)
+        self.assertTrue(iface["returns_value"])
+
+    def test_the_diagram_is_tinted_without_a_baseline(self):
+        mermaid = analyse("int f(int a, float *b) { *b = a; return 1; }")["mermaid"]
+        self.assertIn("iovar_out", mermaid)
+
+    def test_a_failed_parse_still_returns_a_usable_shape(self):
+        result = analyse("int broken( { while")
+        self.assertFalse(result["ok"])
+        self.assertNotIn("interface", result)
+
+
+if __name__ == "__main__":
+    unittest.main()
