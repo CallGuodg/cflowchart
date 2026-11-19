@@ -7,6 +7,7 @@ a bug here builds and ships fine, then fails on the user's machine.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import sys
 import tempfile
@@ -148,6 +149,46 @@ class LauncherTests(unittest.TestCase):
             self.assertIn(f"WANT={__version__}", text)
             # CRLF, or cmd.exe mis-parses labels on some builds.
             self.assertIn(b"\r\n", staged.read_bytes())
+
+
+class ChecksumFileTests(unittest.TestCase):
+    """``SHA256SUMS.txt`` is the one artifact a sceptical user runs first."""
+
+    def _build_module(self):
+        packaging = Path(__file__).resolve().parent.parent / "packaging"
+        sys.path.insert(0, str(packaging))
+        try:
+            import build
+        finally:
+            sys.path.pop(0)
+        return build
+
+    def test_uses_lf_so_sha256sum_can_parse_it(self):
+        # On Windows write_text defaults to CRLF; `sha256sum -c` then reads the
+        # trailing \r as part of the filename and fails every single line.
+        build = self._build_module()
+        with tempfile.TemporaryDirectory() as tmp:
+            first = Path(tmp) / "a.bin"
+            second = Path(tmp) / "b.bin"
+            first.write_bytes(b"x")
+            second.write_bytes(b"y")
+
+            out = build.write_checksums([first, second], Path(tmp) / "SUMS.txt")
+            raw = out.read_bytes()
+
+            self.assertNotIn(b"\r", raw)
+            self.assertTrue(raw.endswith(b"\n"))
+            self.assertEqual(len(raw.decode("ascii").strip().splitlines()), 2)
+
+    def test_line_format_matches_sha256sum(self):
+        build = self._build_module()
+        with tempfile.TemporaryDirectory() as tmp:
+            payload = Path(tmp) / "cflowchart-x.zip"
+            payload.write_bytes(b"hello")
+            out = build.write_checksums([payload], Path(tmp) / "SUMS.txt")
+            digest, name = out.read_text(encoding="ascii").split()
+            self.assertEqual(name, "cflowchart-x.zip")
+            self.assertEqual(digest, hashlib.sha256(b"hello").hexdigest())
 
 
 if __name__ == "__main__":
