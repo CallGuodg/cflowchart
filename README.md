@@ -170,16 +170,25 @@ git show HEAD~1:motor.c > /tmp/old.c && cflowchart diff /tmp/old.c motor.c --fai
 
 | 你要做什么 | 拿这个 | 需要什么 |
 |---|---|---|
-| 自己电脑上用，双击就开 | `cflowchart-0.5.0-win64.zip` | 无（Windows 10/11 x64） |
-| 部署到服务器、局域网共享 | `cflowchart-0.5.0-web.zip` | Docker，或 Python 3.9+ |
+| 自己电脑上用，双击就开 | `cflowchart-0.5.1-win64.zip` | Windows 10/11 x64；exe 免依赖，`start-web.bat` 要 Python 3.10+ |
+| 部署到服务器、局域网共享 | `cflowchart-0.5.1-web.zip` | Docker，或 Python 3.9+ |
 | 只把一张图发给别人看 | `-F html --inline-mermaid` 出的单文件 HTML | 只要浏览器 |
 
 都放在 [Releases](https://github.com/CallGuodg/cflowchart/releases) 页面，附带 `SHA256SUMS.txt`。
 
-### 一、Windows 免安装版（exe）
+### 一、Windows 包（exe + 启动器）
 
-解压得到一个文件夹，双击 `cflowchart.exe`：自动起本地服务并打开浏览器，
-左边写代码，右边实时出图。命令行用法在同一目录下：
+解压得到一个文件夹，里面有两个入口，任选其一：
+
+| 入口 | 起什么 | 依赖 | 会被安全策略拦吗 |
+|---|---|---|---|
+| `cflowchart.exe` | 本地服务 + 浏览器 | 无（自带 Python） | **会**，见下方说明 |
+| `start-web.bat` | 同上，参数、界面完全一致 | Python 3.10+ | 不会 |
+
+不知道选哪个就双击 `start-web.bat`。它会按顺序找当前 Python 里已装的同版本包、
+同目录的 wheel、旁边的源码树，然后用 `python -m cflowchart.cli serve` 起服务。
+
+exe 自带解释器，方便的是没装 Python 的机器；命令行用法在同一目录下：
 
 ```bat
 cflowchart.exe motor.c -f ctrl_loop -F mermaid
@@ -195,7 +204,7 @@ cflowchart.exe doctor
 ```
 
 ```text
-cflowchart   0.5.0
+cflowchart   0.5.1
 python       3.13.14  (frozen bundle)
 platform     win32
 web assets   ok  (C:\Users\you\AppData\Local\Temp\_MEIxxxx\cflowchart\web_assets, mermaid 3.2 MB)
@@ -208,14 +217,14 @@ exe 是单文件、免安装、不写注册表，删掉文件就算卸载。
 ### 二、部署 Web UI
 
 ```bash
-unzip cflowchart-0.5.0-web.zip && cd cflowchart-0.5.0-web
+unzip cflowchart-0.5.1-web.zip && cd cflowchart-0.5.1-web
 docker compose up -d --build
 ```
 
 打开 `http://<服务器地址>:8765/`。包里带一个平台无关的 wheel，没有 Docker 的机器直接：
 
 ```bash
-pip install cflowchart-0.5.0-py3-none-any.whl
+pip install cflowchart-0.5.1-py3-none-any.whl
 cflowchart serve --host 0.0.0.0 -p 8765 --no-browser
 ```
 
@@ -224,13 +233,21 @@ cflowchart serve --host 0.0.0.0 -p 8765 --no-browser
 ### 三、pip 安装（任何平台）
 
 ```bash
-pip install cflowchart-0.5.0-py3-none-any.whl
+pip install cflowchart-0.5.1-py3-none-any.whl
 python -m cflowchart.cli doctor
 ```
 
-> **公司电脑拦 exe 怎么办**：启用了应用程序控制策略（WDAC / AppLocker）的机器，
-> 未签名的 exe 一律被拦，报 `应用程序控制策略已阻止此文件`。这不是程序的问题，
-> 换 pip 这条路即可，功能完全一样。
+> **双击 exe 弹「智能应用控制已阻止可能不安全的应用」怎么办**
+>
+> 这台机器开了 Windows 11 的 Smart App Control，且处于强制模式。它在内核层
+> 只放行「有签名 + 有微软信誉」的可执行文件，**未签名的一律拦，包括本机刚
+> 编译出来的**；没有白名单、没有排除项。改文件名、换目录、加杀软例外、
+> 右键「解除锁定」、以管理员运行，全都不起作用。
+>
+> 解决办法：用 `start-web.bat`，或 `pip install` 那个 wheel。同一份代码、
+> 同一个 Web UI、同样的参数，只是走 `python.exe`（已签名）加载，不受该策略
+> 约束。关闭 Smart App Control 也能解决，但**一旦关闭只能重装系统才能再开**，
+> 公司电脑通常也不允许，不建议为内部工具动它。
 
 ### 从源码
 
@@ -448,6 +465,25 @@ python -m unittest discover -s tests -v
 Mermaid 短标签漏转义、空圆节点、case 边标签重复、暗色主题下文字失读、换了保护条件被当成改阈值），防止回归。
 
 前端没有构建步骤：改 `web_assets/app.js` 或 `app.css` 后刷新页面即可，服务每次请求都从磁盘读。
+
+### 分支模型
+
+四条分支单向流动，规则三条：
+
+```
+feature/*  ──PR──▶  develop  ──PR──▶  main  ──拉出──▶  release/*
+```
+
+- `feature/*` 只能合并到 `develop`
+- `main` 只能从 `develop` 合并
+- `release/*` 只能从 `main` 拉出
+
+完整规则、校验矩阵、发版步骤，以及"哪些约束在私有仓库 Free 计划下做不到"，
+见 [`docs/branching.md`](docs/branching.md)。提交前建议启用本地守卫：
+
+```bash
+git config core.hooksPath .githooks
+```
 
 ### 打包发布
 
