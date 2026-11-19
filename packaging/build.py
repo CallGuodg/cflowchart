@@ -175,13 +175,19 @@ def make_web_zip(wheel: Path, ver: str) -> Path:
     return target
 
 
-def write_checksums(files: list[Path]) -> Path:
-    target = DIST / "SHA256SUMS.txt"
+def write_checksums(files: list[Path], target: Path | None = None) -> Path:
+    """Write a ``sha256sum -c`` compatible file.
+
+    ``newline="\\n"`` is load-bearing: on Windows ``write_text`` would emit
+    CRLF, and ``sha256sum -c`` then treats the trailing ``\\r`` as part of the
+    file name, so every line fails on Linux and macOS.
+    """
+    target = target or DIST / "SHA256SUMS.txt"
     lines = []
     for path in sorted(files):
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
         lines.append(f"{digest}  {path.name}")
-    target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    target.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     return target
 
 
