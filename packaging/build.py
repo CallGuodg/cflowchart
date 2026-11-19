@@ -102,13 +102,30 @@ def zip_tree(target: Path, root: Path, extra: dict[Path, Path] | None = None) ->
             zf.write(source, arcname)
 
 
-def make_windows_zip(exe: Path, ver: str) -> Path:
+def stage_launcher(stage: Path, ver: str) -> None:
+    """Copy ``start-web.bat`` into ``stage`` with the version baked in.
+
+    The launcher checks the installed ``cflowchart.__version__`` before reusing
+    it, so a stale 0.1.0 in site-packages does not silently win over the wheel
+    that sits right next to the script.
+    """
+    text = (PACKAGING / "start-web.bat").read_text(encoding="ascii")
+    (stage / "start-web.bat").write_text(
+        text.replace("__WANT_VERSION__", ver), encoding="ascii", newline="\r\n")
+
+
+def make_windows_zip(exe: Path, wheel: Path | None, ver: str) -> Path:
     stage = BUILD / "win64" / f"cflowchart-{ver}-win64"
     if stage.parent.exists():
         shutil.rmtree(stage.parent)
     stage.mkdir(parents=True)
 
     shutil.copy2(exe, stage / "cflowchart.exe")
+    if wheel is not None:
+        # The wheel is the fallback for hosts where Smart App Control blocks
+        # the unsigned exe: same code, started through Python instead.
+        shutil.copy2(wheel, stage / wheel.name)
+    stage_launcher(stage, ver)
     shutil.copy2(PACKAGING / "START-HERE.txt", stage / "START-HERE.txt")
     shutil.copy2(ROOT / "README.md", stage / "README.md")
     shutil.copytree(ROOT / "examples", stage / "examples")
@@ -150,6 +167,7 @@ def make_web_zip(wheel: Path, ver: str) -> Path:
     for name in ("Dockerfile", "docker-compose.yml", "DEPLOY.md"):
         shutil.copy2(PACKAGING / name, stage / name)
     shutil.copy2(wheel, stage / wheel.name)
+    stage_launcher(stage, ver)
     shutil.copytree(ROOT / "examples", stage / "examples")
 
     target = DIST / f"cflowchart-{ver}-web.zip"
@@ -199,7 +217,7 @@ def main(argv: list[str] | None = None) -> int:
         artifacts.append(exe)
 
     if exe is not None:
-        artifacts.append(make_windows_zip(exe, ver))
+        artifacts.append(make_windows_zip(exe, wheel, ver))
     if wheel is not None:
         artifacts.append(make_web_zip(wheel, ver))
 

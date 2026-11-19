@@ -1,4 +1,4 @@
-cflowchart 0.5.0  —  Windows 免安装版
+cflowchart 0.5.1  —  Windows 免安装版
 =====================================
 
 把 C 函数源码转成标准流程图。不需要能编译、不需要头文件、不需要宏定义。
@@ -7,7 +7,7 @@ cflowchart 0.5.0  —  Windows 免安装版
 一、图形界面（最常用）
 ----------------------
 
-1. 双击本目录下的 cflowchart.exe
+1. 双击本目录下的 start-web.bat
 2. 会自动打开浏览器，地址是 http://127.0.0.1:8765/
 3. 左边粘贴或编写 C 函数，右边实时出图
 4. 顶栏切到「手动」后，改完代码按 ⟳ 刷新（或 Ctrl+Enter），
@@ -16,6 +16,9 @@ cflowchart 0.5.0  —  Windows 免安装版
        蓝 = 分支去向变了   虚线红框 = 被删掉的语句
 
 关掉那个黑色命令行窗口 = 停止服务。
+
+start-web.bat 也可以双击 cflowchart.exe —— 前提是这台机器没开
+「智能应用控制」。开了的话往下看第三节第一条。
 
 
 二、命令行
@@ -32,28 +35,48 @@ cflowchart 0.5.0  —  Windows 免安装版
 -F 可选：dot / svg / mermaid / html / json
 完整说明见 README.md。
 
+exe 不能用时，把上面每条命令的 cflowchart.exe 换成
+    python -m cflowchart.cli
+效果完全一样。
+
 
 三、常见问题
 ------------
+
+Q: 双击 exe 弹出「智能应用控制已阻止可能不安全的应用」？
+A: 这台机器开了 Windows 11 的 Smart App Control（智能应用控制），处于
+   强制模式。它在内核层只放行「有签名 + 有微软信誉」的可执行文件，
+   未签名的一律拦——包括你自己刚在本机编译出来的。它没有白名单、
+   没有排除项，改文件名、换目录、加杀软例外都无效。
+
+   这不是打包的问题，是 Windows 对未签名程序的态度。三条路：
+
+   (1) 不碰 exe，用 start-web.bat【推荐】
+       它调用同一个包，只是走 Python 解释器启动，不受该策略影响。
+       功能、界面、命令行参数完全一致。
+
+   (2) 关掉智能应用控制
+       设置 → 隐私和安全性 → Windows 安全中心 → 应用和浏览器控制
+       → 智能应用控制 → 关闭。
+       代价：一旦关闭，只能通过重装系统才能再打开。公司电脑通常
+       也改不了（受 IT 策略管控）。
+
+   (3) 买代码签名证书，给 exe 签名
+       只有正式对外分发才值得。内部工具不必。
+
+Q: 提示找不到 Python？
+A: start-web.bat 需要 Python 3.10+，装的时候勾上
+   "Add python.exe to PATH"。完全没有 Python 的机器上，可以先双击
+   demo\protection_v2.html 看效果——Mermaid 已内联，完全离线。
 
 Q: 双击后浏览器没打开？
 A: 手动访问 http://127.0.0.1:8765/ 。命令行窗口里也打印了实际地址。
 
 Q: 8765 端口被占用？
-A: cflowchart.exe serve -p 8900 ，会打印新地址。
-
-Q: 公司电脑的安全策略不让运行 exe？
-A: 这台机器开启了应用程序控制策略（WDAC / AppLocker）时，任何未签名
-   的 exe 都会被拦。改用 Python 包安装，效果完全一样：
-
-       pip install cflowchart-0.5.0-py3-none-any.whl
-       python -m cflowchart.cli serve
-
-   或者直接用源码跑：把源码目录的 src 加到 PYTHONPATH，
-   python -m cflowchart.cli serve
+A: start-web.bat -p 8900 或 cflowchart.exe serve -p 8900，会打印新地址。
 
 Q: 想在没有 Python 的机器上看图？
-A: demo\protection_v2.html 双击即可，Mermaid 已内联，完全离线。
+A: demo\protection_v2.html 双击即可。
 
 Q: 出图能贴进文档吗？
 A: -F svg / -F dot 可以直接插进 Word、Confluence；-F html 适合发链接。

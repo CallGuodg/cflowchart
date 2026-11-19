@@ -93,5 +93,62 @@ class FrozenDefaultTests(unittest.TestCase):
         serve.assert_not_called()
 
 
+class LauncherTests(unittest.TestCase):
+    """``start-web.bat`` is the fallback when Smart App Control blocks the exe.
+
+    It is never exercised by the test suite at runtime, so the failure mode is
+    silent: a stray non-ASCII byte or a stale version string ships unnoticed.
+    """
+
+    packaging = Path(__file__).resolve().parent.parent / "packaging"
+
+    def test_is_pure_ascii(self):
+        # cmd.exe decodes .bat with the console codepage; non-ASCII content
+        # turns into mojibake and, worse, can swallow the line break.
+        raw = (self.packaging / "start-web.bat").read_bytes()
+        self.assertTrue(all(b < 0x80 for b in raw))
+        self.assertNotIn(b"\xef\xbb\xbf", raw)  # no UTF-8 BOM either
+
+    def test_carries_the_version_placeholder(self):
+        text = (self.packaging / "start-web.bat").read_text(encoding="ascii")
+        self.assertIn("__WANT_VERSION__", text)
+
+    def test_version_comparison_guards_against_a_stale_install(self):
+        # Without the version check, an old cflowchart in site-packages wins
+        # over the wheel shipped in the same folder.
+        text = (self.packaging / "start-web.bat").read_text(encoding="ascii")
+        self.assertIn("__version__", text)
+        self.assertIn("sys.exit(0 if getattr(", text)
+
+    def test_uses_the_module_entry_point(self):
+        text = (self.packaging / "start-web.bat").read_text(encoding="ascii")
+        self.assertIn("-m cflowchart.cli serve", text)
+
+    def test_wheel_glob_is_guarded_by_if_exist(self):
+        # `for %%f in (nomatch*.whl)` hands back the literal pattern, so a
+        # bare loop would "find" a wheel that isn't there and then fail the
+        # install. `if exist` honours wildcards; the loop must sit behind it.
+        text = (self.packaging / "start-web.bat").read_text(encoding="ascii")
+        self.assertIn('if exist "%~dp0cflowchart-*.whl" for %%f in', text)
+
+    def test_build_bakes_the_version_in(self):
+        sys.path.insert(0, str(self.packaging))
+        try:
+            import build
+        finally:
+            sys.path.pop(0)
+
+        from cflowchart import __version__
+
+        with tempfile.TemporaryDirectory() as tmp:
+            build.stage_launcher(Path(tmp), __version__)
+            staged = Path(tmp) / "start-web.bat"
+            text = staged.read_text(encoding="ascii")
+            self.assertNotIn("__WANT_VERSION__", text)
+            self.assertIn(f"WANT={__version__}", text)
+            # CRLF, or cmd.exe mis-parses labels on some builds.
+            self.assertIn(b"\r\n", staged.read_bytes())
+
+
 if __name__ == "__main__":
     unittest.main()
