@@ -449,6 +449,25 @@ Mermaid 短标签漏转义、空圆节点、case 边标签重复、暗色主题�
 
 前端没有构建步骤：改 `web_assets/app.js` 或 `app.css` 后刷新页面即可，服务每次请求都从磁盘读。
 
+### 分支模型
+
+四条分支单向流动，规则三条：
+
+```
+feature/*  ──PR──▶  develop  ──PR──▶  main  ──拉出──▶  release/*
+```
+
+- `feature/*` 只能合并到 `develop`
+- `main` 只能从 `develop` 合并
+- `release/*` 只能从 `main` 拉出
+
+完整规则、校验矩阵、发版步骤，以及"哪些约束在私有仓库 Free 计划下做不到"，
+见 [`docs/branching.md`](docs/branching.md)。提交前建议启用本地守卫：
+
+```bash
+git config core.hooksPath .githooks
+```
+
 ### 打包发布
 
 ```bash

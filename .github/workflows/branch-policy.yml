@@ -1,0 +1,117 @@
+name: branch-policy
+
+# 分支方向校验。
+#
+# 背景：本仓库是私有仓库 + GitHub Free 计划，分支保护（Branch protection）
+# 和 Rulesets 都返回 403 —— 服务端没有原生的方向约束能力。所以用 Actions
+# 把规则落成一次检查，至少让不合规的 PR 立刻变红。
+#
+# 局限要说清楚：这是"红叉"，不是"拦截"。没有 required status check 的
+# 强制力，作者仍然点得动 Merge。真正的硬拦需要 GitHub Pro/Team。
+# 规则原文见 docs/branching.md。
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+  create:
+
+permissions:
+  contents: read
+
+jobs:
+  direction:
+    name: 允许的合并方向
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检查 base / head
+        env:
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+        run: |
+          set -eu
+          echo "base=$BASE"
+          echo "head=$HEAD"
+
+          fail() {
+            echo "::error title=分支方向不合规::$1 规则见 docs/branching.md"
+            exit 1
+          }
+
+          case "$BASE" in
+            develop)
+              case "$HEAD" in
+                feature/*|fix/*|hotfix/*|chore/*|docs/*|refactor/*|test/*)
+                  echo "ok: $HEAD -> develop"
+                  ;;
+                release/*|develop|main)
+                  fail "develop 只接收短分支，不能从 $HEAD 合入"
+                  ;;
+                *)
+                  fail "分支名不合规范：$HEAD。应以 feature/ fix/ hotfix/ chore/ docs/ refactor/ test/ 开头"
+                  ;;
+              esac
+              ;;
+            main)
+              [ "$HEAD" = "develop" ] || fail "main 只能由 develop 合入，当前是 $HEAD"
+              echo "ok: develop -> main"
+              ;;
+            release/*)
+              fail "release/* 是冻结的发布分支，不接受合并；改动请回 main 后重开 release"
+              ;;
+            *)
+              echo "ok: $BASE 不在管控范围内，跳过"
+              ;;
+          esac
+
+  release-origin:
+    name: release 分支的起点
+    if: >-
+      github.event_name == 'create' &&
+      github.event.ref_type == 'branch' &&
+      startsWith(github.event.ref, 'release/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: release 必须从 main 拉出
+        env:
+          REF: ${{ github.event.ref }}
+        run: |
+          set -eu
+          git fetch --no-tags origin main
+          git fetch --no-tags origin "$REF"
+
+          tip="refs/remotes/origin/$REF"
+          if ! git rev-parse --verify "$tip" >/dev/null 2>&1; then
+            echo "分支尚未同步到远端，跳过"
+            exit 0
+          fi
+
+          base=$(git rev-parse origin/main)
+
+          # release 上第一个不在 main 里的提交，其父提交就是分支起点；
+          # 没有新提交时，tip 本身必须正好是 main 的最新提交。
+          #
+          # 已知局限（无法修，不是 bug）：git 不记录"分支从哪拉出"，
+          # 从 feature 拉出的 release 与"从 main 拉出后提交了同样内容"
+          # 在提交图上一模一样。所以这里只能抓住"起点落后于 main"
+          # 这类手滑（main 已前进、却从旧分叉点拉），抓不住专门从
+          # feature 拉的情况 —— 那条靠 review。
+          newest=$(git rev-list "$tip" --not origin/main --reverse | head -n 1)
+          if [ -z "$newest" ]; then
+            start=$(git rev-parse "$tip")
+          else
+            start=$(git rev-parse "$newest^")
+          fi
+
+          if [ "$start" = "$base" ]; then
+            echo "ok: $REF 起点正好是 main 的最新提交 $base"
+          else
+            echo "::error title=release 起点不对::$REF 必须从 main 的最新提交拉出"
+            echo "起点 $start"
+            echo "main $base"
+            exit 1
+          fi
