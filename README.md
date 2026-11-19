@@ -194,8 +194,8 @@ git show HEAD~1:motor.c > /tmp/old.c && cflowchart diff /tmp/old.c motor.c --fai
 
 | 你要做什么 | 拿这个 | 需要什么 |
 |---|---|---|
-| 自己电脑上用，双击就开 | `cflowchart-0.5.1-win64.zip` | Windows 10/11 x64；exe 免依赖，`start-web.bat` 要 Python 3.10+ |
-| 部署到服务器、局域网共享 | `cflowchart-0.5.1-web.zip` | Docker，或 Python 3.9+ |
+| 自己电脑上用，双击就开 | `cflowchart-0.6.0-win64.zip` | Windows 10/11 x64；exe 免依赖，`start-web.bat` 要 Python 3.10+ |
+| 部署到服务器、局域网共享 | `cflowchart-0.6.0-web.zip` | Docker，或 Python 3.9+ |
 | 只把一张图发给别人看 | `-F html --inline-mermaid` 出的单文件 HTML | 只要浏览器 |
 
 都放在 [Releases](https://github.com/CallGuodg/cflowchart/releases) 页面，附带 `SHA256SUMS.txt`。
@@ -228,7 +228,7 @@ cflowchart.exe doctor
 ```
 
 ```text
-cflowchart   0.5.1
+cflowchart   0.6.0
 python       3.13.14  (frozen bundle)
 platform     win32
 web assets   ok  (C:\Users\you\AppData\Local\Temp\_MEIxxxx\cflowchart\web_assets, mermaid 3.2 MB)
@@ -241,14 +241,14 @@ exe 是单文件、免安装、不写注册表，删掉文件就算卸载。
 ### 二、部署 Web UI
 
 ```bash
-unzip cflowchart-0.5.1-web.zip && cd cflowchart-0.5.1-web
+unzip cflowchart-0.6.0-web.zip && cd cflowchart-0.6.0-web
 docker compose up -d --build
 ```
 
 打开 `http://<服务器地址>:8765/`。包里带一个平台无关的 wheel，没有 Docker 的机器直接：
 
 ```bash
-pip install cflowchart-0.5.1-py3-none-any.whl
+pip install cflowchart-0.6.0-py3-none-any.whl
 cflowchart serve --host 0.0.0.0 -p 8765 --no-browser
 ```
 
@@ -257,7 +257,7 @@ cflowchart serve --host 0.0.0.0 -p 8765 --no-browser
 ### 三、pip 安装（任何平台）
 
 ```bash
-pip install cflowchart-0.5.1-py3-none-any.whl
+pip install cflowchart-0.6.0-py3-none-any.whl
 python -m cflowchart.cli doctor
 ```
 
@@ -485,8 +485,9 @@ pip install -e .
 python -m unittest discover -s tests -v
 ```
 
-97 个测试用例，覆盖每个容易出错的形状，以及开发中修掉的真实 bug（`goto` 之后的代码丢失、注释被当成语句、
-Mermaid 短标签漏转义、空圆节点、case 边标签重复、暗色主题下文字失读、换了保护条件被当成改阈值），防止回归。
+135 个测试用例，覆盖每个容易出错的形状，以及开发中修掉的真实 bug（`goto` 之后的代码丢失、注释被当成语句、
+Mermaid 短标签漏转义、空圆节点、case 边标签重复、暗色主题下文字失读、换了保护条件被当成改阈值、
+`p = q` 被误判成写出参），防止回归。
 
 前端没有构建步骤：改 `web_assets/app.js` 或 `app.css` 后刷新页面即可，服务每次请求都从磁盘读。
 

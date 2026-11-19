@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cflowchart"
-version = "0.5.1"
+version = "0.6.0"
 description = "Generate standard ISO 5807 flowcharts from C functions"
 readme = "README.md"
 requires-python = ">=3.9"

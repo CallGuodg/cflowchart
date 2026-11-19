@@ -19,8 +19,8 @@ docker compose up -d --build
 不想用 compose：
 
 ```bash
-docker build -t cflowchart:0.5.1 .
-docker run -d --name cflowchart -p 8765:8765 --restart unless-stopped cflowchart:0.5.1
+docker build -t cflowchart:0.6.0 .
+docker run -d --name cflowchart -p 8765:8765 --restart unless-stopped cflowchart:0.6.0
 ```
 
 查看日志、停止：
@@ -35,7 +35,7 @@ docker compose down
 ## 方式二：直接 pip 安装（有 Python 3.9+ 的机器）
 
 ```bash
-python -m pip install cflowchart-0.5.1-py3-none-any.whl
+python -m pip install cflowchart-0.6.0-py3-none-any.whl
 cflowchart serve --host 0.0.0.0 --port 8765 --no-browser
 ```
 
@@ -71,7 +71,7 @@ sudo systemctl enable --now cflowchart
 在一台装了 Python 的 Windows 机器上：
 
 ```powershell
-pip install cflowchart-0.5.1-py3-none-any.whl
+pip install cflowchart-0.6.0-py3-none-any.whl
 cflowchart serve --host 0.0.0.0 -p 8765 --no-browser
 ```
 
