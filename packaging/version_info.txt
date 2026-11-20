@@ -15,12 +15,12 @@ VSVersionInfo(
         u'040904B0',
         [StringStruct(u'CompanyName', u'Hanson'),
          StringStruct(u'FileDescription', u'cflowchart - turn a C function into a standard flowchart'),
-         StringStruct(u'FileVersion', u'0.6.0.0'),
+         StringStruct(u'FileVersion', u'0.6.1.0'),
          StringStruct(u'InternalName', u'cflowchart'),
          StringStruct(u'LegalCopyright', u'Proprietary'),
          StringStruct(u'OriginalFilename', u'cflowchart.exe'),
          StringStruct(u'ProductName', u'cflowchart'),
-         StringStruct(u'ProductVersion', u'0.6.0.0')])
+         StringStruct(u'ProductVersion', u'0.6.1.0')])
     ]),
     VarFileInfo([VarStruct(u'Translation', [1033, 1200])])
   ]

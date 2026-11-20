@@ -450,6 +450,24 @@ body { display: flex; flex-direction: column; }
 }
 .dir-tag.unused, .dir-tag.none { color: var(--faint); background: transparent; border-color: var(--border-strong); }
 
+/* Where a row comes from: a parameter, file-scope state whose declaration the
+   snippet also contains, or a name defined somewhere we cannot see. */
+.org-tag {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-family: var(--ui);
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: var(--muted);
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  white-space: nowrap;
+}
+.org-tag.file { color: var(--text); border-style: dashed; }
+.org-tag.extern { color: var(--faint); border-style: dotted; }
+.org-tag.return { color: var(--muted); border-style: none; background: transparent; }
+
 .iface-empty { color: var(--faint); font-size: 11.5px; padding: 10px 2px; margin: 0; }
 
 /* ---------------- flowchart viewport ---------------- */

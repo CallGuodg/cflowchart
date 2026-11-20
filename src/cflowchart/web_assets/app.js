@@ -158,13 +158,19 @@
     return out + escapeHtml(text.slice(last));
   }
 
-  /** name -> direction, for every parameter of the function on screen. */
+  /**
+   * name -> direction, for every row of the function on screen.
+   *
+   * Parameters and file-scope variables both belong here: an ISR that takes no
+   * arguments still moves data through globals, and leaving those uncoloured
+   * would make the feature look broken on exactly that kind of function.
+   */
   function interfaceDirs() {
     const dirs = new Map();
     const info = state.iface;
     if (!info) return dirs;
-    (info.params || []).forEach((param) => {
-      if (param.dir !== 'unused') dirs.set(param.name, param.dir);
+    (info.params || []).concat(info.externs || []).forEach((item) => {
+      if (item.dir !== 'unused') dirs.set(item.name, item.dir);
     });
     return dirs;
   }
@@ -534,9 +540,10 @@
   }
 
   // ------------------------------------------------------- interface variables
-  // The server already classified each parameter (in / out / inout / unused):
-  // "out" means the body writes *through* it, which is a property of the code,
-  // not of the pointer syntax.  The page only formats and copies.
+  // The server classifies every row, whether it is a parameter or a variable the
+  // function only reads: in control code the globals are usually the interesting
+  // half of the boundary.  "out" means the body writes it, which is a property
+  // of the code, not of the pointer syntax.  The page only formats and copies.
   function renderInterface(info) {
     state.iface = info || null;
     iface.hidden = !info;
@@ -552,14 +559,18 @@
     if (counts.out) bits.push(counts.out + ' 输出');
     if (counts.inout) bits.push(counts.inout + ' 读写');
     if (counts.unused) bits.push(counts.unused + ' 未使用');
+    if (info.extern_count) bits.push('函数外 ' + info.extern_count);
     bits.push(info.returns_value ? '返回 ' + (info.return_type || '?') : '无返回值');
     ifaceMeta.textContent = bits.join(' · ');
 
     ifaceEmpty.hidden = rows.length > 0;
     ifaceRows.innerHTML = rows.map((row) => {
       const line = row.line ? ' data-line="' + row.line + '"' : '';
-      return '<tr class="dir-' + row.dir + '"' + line + '>' +
+      const origin = row.origin || 'param';
+      return '<tr class="dir-' + row.dir + ' org-' + origin + '"' + line + '>' +
         '<td class="iv-name">' + escapeHtml(row.name) + '</td>' +
+        '<td><span class="org-tag ' + origin + '">' +
+          escapeHtml(row.origin_label || '参数') + '</span></td>' +
         '<td class="iv-type">' + escapeHtml(row.type || '—') + '</td>' +
         '<td><span class="dir-tag ' + row.dir + '">' + escapeHtml(row.label) + '</span></td>' +
         '<td class="iv-note">' + escapeHtml(row.note || '') + '</td>' +
@@ -570,9 +581,9 @@
   function interfaceTsv() {
     const info = state.iface;
     if (!info) return '';
-    const lines = ['名称\t类型\t方向\t说明'];
+    const lines = ['名称\t来源\t类型\t方向\t说明'];
     (info.rows || []).forEach((row) => {
-      lines.push([row.name, row.type || '', row.label, row.note || ''].join('\t'));
+      lines.push([row.name, row.origin_label || '', row.type || '', row.label, row.note || ''].join('\t'));
     });
     return lines.join('\n');
   }
@@ -584,12 +595,12 @@
     const lines = [
       '### ' + (info.function || '') + ' 接口变量',
       '',
-      '| 名称 | 类型 | 方向 | 说明 |',
-      '| --- | --- | --- | --- |',
+      '| 名称 | 来源 | 类型 | 方向 | 说明 |',
+      '| --- | --- | --- | --- | --- |',
     ];
     (info.rows || []).forEach((row) => {
-      lines.push('| `' + cell(row.name) + '` | `' + cell(row.type || '') + '` | ' +
-        cell(row.label) + ' | ' + cell(row.note || '') + ' |');
+      lines.push('| `' + cell(row.name) + '` | ' + cell(row.origin_label || '') + ' | `' +
+        cell(row.type || '') + '` | ' + cell(row.label) + ' | ' + cell(row.note || '') + ' |');
     });
     return lines.join('\n');
   }

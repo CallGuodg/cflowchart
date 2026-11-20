@@ -51,22 +51,34 @@ cflowchart serve -p 8800 --no-browser
 - **离线可用**：Mermaid 由本地服务提供，不连外网
 - **纯本地**：只监听 `127.0.0.1`，代码不上传、不落盘，刷新后靠 localStorage 恢复上次内容
 - **两种刷新方式**：`自动`跟随输入，`手动`改完再刷新并把差异画在图上（下一节）
-- **接口变量表**：函数下方自动列出参数与返回值的方向（输入 / 输出 / 读写 / 未使用），
-  代码和流程图同步上色，见下一节
+- **接口变量表**：函数下方列出所有跨越函数边界的变量——形参、文件级 / 外部变量、返回值，
+  逐个标方向与类型，代码和流程图同步上色，见下一节
 
 ### 接口变量：谁进来、谁出去
 
-函数下方那张表回答的是一个具体问题：**这个函数到底改写了调用方的哪些东西**。
-判据不是"是不是指针"，而是函数体里有没有真的往里写：
+函数下方那张表回答的是一个具体问题：**这个函数到底改了哪些调用方看得见的东西**。
+
+只看形参是不够的。控制代码里大量接口是文件级状态（`g_duty`、`g_fault`、CAN 缓冲），
+一个二十行、没有参数的 task 照样读三个全局量、写两个。所以判据有两条：
+
+1. **是不是这个函数自己定义的** —— 不是（形参也为「不是」，但单独归类），就可能是接口；
+2. **函数体到底读它还是写它** —— 决定方向，不是看它是不是指针。
 
 | 写成什么样 | 判定 | 理由 |
 | --- | --- | --- |
 | `*out = x` / `p->f = x` / `buf[i] = x` | 输出 | 只有指针才能这么写，改的是调用方的内存 |
 | `*acc += 1` / `(*p)++` | 读写 | 先读后写，所以既是输入也是输出 |
-| `p = q` / `c.f = x` | 不动调用方 | 改的是局部副本，会在说明列标出 |
+| `p = q` / `c.f = x`（形参） | 不动调用方 | 改的是局部副本，会在说明列标出 |
+| `g.f = x`（文件级变量） | 输出 | 同一份共享状态，别的函数读得到 |
+| 只出现在右侧、条件里 | 输入 | |
 | 一次都没出现 | 未使用 | 多半是重构剩下的参数 |
 
-返回值单独一行，说明列会写清它来自哪几行的哪个表达式。
+「来源」列区分三种：`参数`、`文件级`（这段代码里能找到它的声明，类型一并填上）、
+`外部`（声明不在这儿，类型显示 `—`）。返回值单独一行，说明列写清它来自哪几行、哪个表达式。
+
+以下不算接口变量：函数调用名、局部变量（含 `for (int i = ...)`）、结构体成员名、标签、
+全大写常量与 `#define`（`OCP_LIMIT` 是限值不是信号）。把指针地址交给别的函数时，
+方向不猜，只标注「地址传给 `Adc_Read()`，可能被写」。
 
 颜色在三个地方一致：代码里浅蓝底 = 输入、浅绿底 = 输出、蓝底加绿下划线 = 读写；
 流程图里引用到这些变量的节点用同样的填充与边框；表格里的标签同色系。点表格任意一行，
@@ -74,7 +86,7 @@ cflowchart serve -p 8800 --no-browser
 Markdown 表格，贴进文档或 PR。
 
 > 这是语法层的判断，不是类型检查，也不是调用图：把指针传给**别的函数**再由它写回，
-> 这里看不见。`struct` 按值传参的成员赋值算局部修改，因为调用方拿不到。
+> 这里看不见，只能标注地址外传。`struct` 按值传参的成员赋值算局部修改，因为调用方拿不到。
 
 ### 改完代码，按 ⟳ 刷新看差异
 
@@ -194,8 +206,8 @@ git show HEAD~1:motor.c > /tmp/old.c && cflowchart diff /tmp/old.c motor.c --fai
 
 | 你要做什么 | 拿这个 | 需要什么 |
 |---|---|---|
-| 自己电脑上用，双击就开 | `cflowchart-0.6.0-win64.zip` | Windows 10/11 x64；exe 免依赖，`start-web.bat` 要 Python 3.10+ |
-| 部署到服务器、局域网共享 | `cflowchart-0.6.0-web.zip` | Docker，或 Python 3.9+ |
+| 自己电脑上用，双击就开 | `cflowchart-0.6.1-win64.zip` | Windows 10/11 x64；exe 免依赖，`start-web.bat` 要 Python 3.10+ |
+| 部署到服务器、局域网共享 | `cflowchart-0.6.1-web.zip` | Docker，或 Python 3.9+ |
 | 只把一张图发给别人看 | `-F html --inline-mermaid` 出的单文件 HTML | 只要浏览器 |
 
 都放在 [Releases](https://github.com/CallGuodg/cflowchart/releases) 页面，附带 `SHA256SUMS.txt`。
@@ -228,7 +240,7 @@ cflowchart.exe doctor
 ```
 
 ```text
-cflowchart   0.6.0
+cflowchart   0.6.1
 python       3.13.14  (frozen bundle)
 platform     win32
 web assets   ok  (C:\Users\you\AppData\Local\Temp\_MEIxxxx\cflowchart\web_assets, mermaid 3.2 MB)
@@ -241,14 +253,14 @@ exe 是单文件、免安装、不写注册表，删掉文件就算卸载。
 ### 二、部署 Web UI
 
 ```bash
-unzip cflowchart-0.6.0-web.zip && cd cflowchart-0.6.0-web
+unzip cflowchart-0.6.1-web.zip && cd cflowchart-0.6.1-web
 docker compose up -d --build
 ```
 
 打开 `http://<服务器地址>:8765/`。包里带一个平台无关的 wheel，没有 Docker 的机器直接：
 
 ```bash
-pip install cflowchart-0.6.0-py3-none-any.whl
+pip install cflowchart-0.6.1-py3-none-any.whl
 cflowchart serve --host 0.0.0.0 -p 8765 --no-browser
 ```
 
@@ -257,7 +269,7 @@ cflowchart serve --host 0.0.0.0 -p 8765 --no-browser
 ### 三、pip 安装（任何平台）
 
 ```bash
-pip install cflowchart-0.6.0-py3-none-any.whl
+pip install cflowchart-0.6.1-py3-none-any.whl
 python -m cflowchart.cli doctor
 ```
 

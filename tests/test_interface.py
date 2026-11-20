@@ -160,6 +160,99 @@ class RowTests(unittest.TestCase):
         self.assertEqual(wrapped["interface"]["rows"][0]["line"], 3)
 
 
+class ExternalTests(unittest.TestCase):
+    """The boundary is not the parameter list.
+
+    Control code keeps its state at file scope: a twenty-line task with no
+    arguments still reads three globals and writes two.  Everything the
+    function does not define itself is therefore an interface candidate.
+    """
+
+    def test_a_function_with_no_arguments_still_has_rows(self):
+        rows = {row["name"]: row for row in
+                interface_of("void task(void) { if (g_raw > 100) { g_out = g_raw; } }").to_row_set()}
+        self.assertEqual(rows["g_raw"]["dir"], "in")
+        self.assertEqual(rows["g_out"]["dir"], "out")
+        self.assertEqual(rows["g_raw"]["origin"], "extern")
+
+    def test_file_scope_declaration_supplies_the_type(self):
+        source = "static float g_temp;\nvoid task(void) { g_temp = 1.0f; }"
+        row = interface_of(source).to_row_set()[0]
+        self.assertEqual(row["name"], "g_temp")
+        self.assertEqual(row["type"], "static float")
+        self.assertEqual(row["origin"], "file")
+        self.assertEqual(row["origin_label"], "文件级")
+
+    def test_the_type_stays_unknown_when_the_declaration_is_elsewhere(self):
+        row = interface_of("void task(void) { g_ready = 1; }").to_row_set()[0]
+        self.assertEqual(row["type"], "—")
+        self.assertEqual(row["origin_label"], "外部")
+
+    def test_member_write_on_an_external_is_an_output(self):
+        # Shared state really changes here, unlike the parameter case below.
+        row = interface_of("void task(void) { cfg_global.limit = 5; }").to_row_set()[0]
+        self.assertEqual(row["name"], "cfg_global")
+        self.assertEqual(row["dir"], "out")
+
+    def test_member_write_on_a_by_value_parameter_stays_local(self):
+        params = interface_of("void task(struct cfg c) { c.limit = 5; }").params
+        self.assertEqual(params[0].direction, "unused")
+
+    def test_called_functions_are_not_variables(self):
+        names = [row["name"] for row in interface_of(
+            "void task(void) { pfc_status(); g_x = helper(); }").to_row_set()]
+        self.assertEqual(names, ["g_x"])
+
+    def test_constants_and_macros_are_skipped(self):
+        source = ("#define OCP_LIMIT 18.5f\n"
+                  "void task(void) { if (g_v > OCP_LIMIT) { g_flag = FAULT_OCP; } }")
+        names = [row["name"] for row in interface_of(source).to_row_set()]
+        self.assertEqual(names, ["g_v", "g_flag"])
+
+    def test_locals_are_not_the_interface(self):
+        source = ("void task(void) { int i; float sum = 0;\n"
+                  "  for (i = 0; i < 4; i++) { sum += i; }\n"
+                  "  g_avg = sum; }")
+        names = [row["name"] for row in interface_of(source).to_row_set()]
+        self.assertEqual(names, ["g_avg"])
+
+    def test_an_index_is_read_not_written(self):
+        rows = {row["name"]: row["dir"] for row in
+                interface_of("void task(void) { buf[idx] = 1; }").to_row_set()}
+        self.assertEqual(rows["buf"], "out")
+        self.assertEqual(rows["idx"], "in")
+
+    def test_address_handed_to_a_callee_is_flagged(self):
+        rows = interface_of("void task(void) { Adc_Read(&g_sample, 1); }").to_row_set()
+        row = next(item for item in rows if item["name"] == "g_sample")
+        self.assertEqual(row["dir"], "in")
+        self.assertIn("Adc_Read()", row["note"])
+        self.assertIn("可能被写", row["note"])
+
+    def test_parameters_come_before_externals(self):
+        rows = interface_of("void task(int a) { g_x = a; }").to_row_set()
+        self.assertEqual([row["name"] for row in rows], ["a", "g_x"])
+
+    def test_diagram_tints_follow_externals(self):
+        info, offset, _ = parse_function_source(
+            "void task(void) { if (g_raw > 1) { g_out = g_raw; } }")
+        iface = extract_interface(info, offset)
+        cfg = build_cfg(info, line_offset=offset)
+        tints = node_tints(iface, cfg)
+        # The assignment touches an output and an input; the write wins, the
+        # same precedence the parameter tinting uses.
+        write_node = next(node for node in cfg.nodes if "g_out = g_raw" in (node.label or ""))
+        self.assertEqual(tints.get(write_node.id), "out")
+        self.assertIn("in", tints.values())
+
+    def test_the_payload_exposes_both_groups(self):
+        result = analyse("void task(void) { g_raw = 1; }")
+        payload = result["interface"]
+        self.assertEqual(payload["params"], [])
+        self.assertEqual(payload["extern_count"], 1)
+        self.assertEqual(payload["rows"][0]["name"], "g_raw")
+
+
 class TintTests(unittest.TestCase):
     SOURCE = """
 int ctrl(int target, float *err, int *gain)

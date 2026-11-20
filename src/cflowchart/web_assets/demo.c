@@ -95,3 +95,16 @@ int obc_status(float vbus, float *soc, uint16_t *fault)
     return flags == 0 ? 0 : -1;
 }
 
+/* 没有参数、没有返回值，接口全在文件级状态上——控制代码里最常见的一种。
+ *   g_fault  只读  -> 输入
+ *   g_duty   只写  -> 输出
+ *   g_state  只写  -> 输出
+ */
+void obc_fault_task(void)
+{
+    if (g_fault != 0) {
+        g_duty  = 0.0f;
+        g_state = ST_FAULT;
+    }
+}
+
