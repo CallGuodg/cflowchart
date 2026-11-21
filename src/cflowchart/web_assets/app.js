@@ -1435,7 +1435,13 @@
   $('btnTheme').addEventListener('click', () => {
     state.theme = state.theme === 'dark' ? 'light' : 'dark';
     applyTheme();
-    if (state.mermaid) drawDiagram(state.mermaid);
+    // A theme switch re-renders the SVG, which throws the focus rings away
+    // with the old one -- put them back on the new drawing.
+    if (state.mermaid) {
+      drawDiagram(state.mermaid).then((ok) => {
+        if (ok) updateFocusPill(applyDiagramFocus());
+      });
+    }
   });
 
   // ---------------------------------------------------------------- toolbar
