@@ -334,6 +334,34 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(b"obc_step", payload)
 
+    def test_rules_endpoint_serves_the_table(self):
+        status, headers, payload = self.request("GET", "/api/rules")
+        self.assertEqual(status, 200)
+        self.assertIn("application/json", headers["Content-Type"])
+        data = json.loads(payload)
+        keys = {group["key"] for group in data["groups"]}
+        self.assertEqual(keys, {"direction", "candidate", "evidence"})
+        # The panel explains the rules, so every row has to be printable.
+        for group in data["groups"]:
+            self.assertTrue(group["title"])
+            self.assertTrue(all(isinstance(cell, str) for row in group["rows"] for cell in row))
+
+    def test_render_endpoint_applies_overrides(self):
+        body = json.dumps({
+            "source": "void f(int a, float *b) { *b = a; }",
+            "overrides": {"b": {"dir": "in", "type": "uint16_t"}},
+        }).encode()
+        status, _, payload = self.request(
+            "POST", "/api/render", body, {"Content-Type": "application/json", "Content-Length": str(len(body))}
+        )
+        self.assertEqual(status, 200)
+        data = json.loads(payload)
+        self.assertEqual(data["overrides_applied"], 1)
+        row = next(item for item in data["interface"]["rows"] if item["name"] == "b")
+        self.assertEqual(row["dir"], "in")
+        self.assertEqual(row["type"], "uint16_t")
+        self.assertNotIn("iovar_out", data["mermaid"])
+
 
 if __name__ == "__main__":
     unittest.main()

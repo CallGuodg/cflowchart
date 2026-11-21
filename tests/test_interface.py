@@ -15,7 +15,20 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from cflowchart.cfg import build_cfg  # noqa: E402
-from cflowchart.interface import extract_interface, mentions, node_tints  # noqa: E402
+from cflowchart.interface import (  # noqa: E402
+    CANDIDATE_RULES,
+    DIRECTION_RULES,
+    DIRECTIONS,
+    LOCAL_FORMS,
+    MAX_TYPE_LEN,
+    WRITE_FORMS,
+    Facts,
+    classify,
+    extract_interface,
+    mentions,
+    node_tints,
+    rules_table,
+)
 from cflowchart.parser import parse_function_source  # noqa: E402
 from cflowchart.render.mermaid import render_mermaid  # noqa: E402
 from cflowchart.web import analyse  # noqa: E402
@@ -320,6 +333,118 @@ int clamp(int *level, int max)
         text = render_mermaid(cfg, highlight={"added": [target]}, tint=tints)
         self.assertIn(f"class n{target} dadded", text)
         self.assertNotIn(f"n{target} iovar_", text)
+
+
+class RuleTableTests(unittest.TestCase):
+    """The rules are data.
+
+    The point of the tables is that changing behaviour is a one-row edit, so
+    the tests pin the shape of the tables rather than the outcome of each rule:
+    unique keys, a direction the UI knows, and a catch-all at the end so the
+    classifier can never fall through.
+    """
+
+    def test_direction_rules_are_unique_and_ordered(self):
+        keys = [rule.key for rule in DIRECTION_RULES]
+        self.assertEqual(len(keys), len(set(keys)))
+        self.assertTrue(all(rule.direction in DIRECTIONS for rule in DIRECTION_RULES))
+        # The last row has to accept everything, otherwise `classify` would
+        # return a direction no rule produced.
+        self.assertTrue(DIRECTION_RULES[-1].test(Facts()), "the table needs a catch-all")
+        for rule in DIRECTION_RULES[:-1]:
+            self.assertFalse(rule.test(Facts()), "a catch-all must come last")
+
+    def test_classify_walks_the_table(self):
+        self.assertEqual(classify(Facts(reads=3)), "in")
+        self.assertEqual(classify(Facts(writes=1)), "out")
+        self.assertEqual(classify(Facts(reads=1, writes=1)), "inout")
+        self.assertEqual(classify(Facts(local_writes=2)), "unused")
+
+    def test_candidate_rules_have_a_reason(self):
+        self.assertEqual(len({rule.key for rule in CANDIDATE_RULES}), len(CANDIDATE_RULES))
+        for rule in CANDIDATE_RULES:
+            self.assertTrue(rule.label and rule.explain)
+
+    def test_write_forms_agree_with_their_own_documentation(self):
+        # A form marked as reaching the caller must be one the scanner treats
+        # as a write; `LOCAL_FORMS` must be the complement.  Reading them from
+        # one place is what keeps the rules panel honest.
+        reaching = {form.key for form in WRITE_FORMS}
+        local = {form.key for form in LOCAL_FORMS}
+        self.assertFalse(reaching & local)
+        self.assertTrue(all(form.reaches_caller for form in WRITE_FORMS))
+        self.assertFalse(any(form.reaches_caller for form in LOCAL_FORMS))
+
+    def test_the_payload_exposes_every_group(self):
+        groups = {group["key"]: group for group in rules_table()}
+        self.assertEqual(set(groups), {"direction", "candidate", "evidence"})
+        for group in groups.values():
+            self.assertTrue(group["rows"])
+            for row in group["rows"]:
+                self.assertEqual(len(row), len(group["columns"]))
+
+
+class OverrideTests(unittest.TestCase):
+    """The table is editable, and the chart follows the edit."""
+
+    SOURCE = "void f(int a, float *b) { *b = a; }"
+
+    def test_a_direction_override_rewrites_the_row(self):
+        payload = analyse(self.SOURCE, overrides={"b": {"dir": "in"}})["interface"]
+        row = next(item for item in payload["rows"] if item["name"] == "b")
+        self.assertEqual(row["dir"], "in")
+        self.assertEqual(row["label"], "输入")
+        self.assertEqual(row["inferred"], "out")
+        self.assertIn("dir", row["edited"])
+        self.assertIn("人工指定", row["note"])
+        self.assertEqual(payload["counts"]["out"], 0)
+
+    def test_a_type_override_replaces_the_type_only(self):
+        payload = analyse(self.SOURCE, overrides={"b": {"type": "uint16_t"}})["interface"]
+        row = next(item for item in payload["rows"] if item["name"] == "b")
+        self.assertEqual(row["type"], "uint16_t")
+        self.assertEqual(row["inferred_type"], "float *")
+        self.assertEqual(row["dir"], "out")
+        self.assertIn("类型人工指定", row["note"])
+
+    def test_the_chart_is_coloured_from_the_override(self):
+        plain = analyse(self.SOURCE)["mermaid"]
+        self.assertIn("iovar_out", plain)
+        edited = analyse(self.SOURCE, overrides={"b": {"dir": "in"}})["mermaid"]
+        self.assertNotIn("iovar_out", edited)
+        self.assertIn("iovar_in", edited)
+
+    def test_bad_values_are_dropped_not_raised(self):
+        payload = analyse(self.SOURCE, overrides={
+            "b": {"dir": "sideways", "type": ""},
+            "not_a_real_name": {"dir": "out"},
+            "1bad": {"dir": "out"},
+            "a": "out",
+            "__proto__": {"dir": "out"},
+        })
+        self.assertTrue(payload["ok"])
+        row = next(item for item in payload["interface"]["rows"] if item["name"] == "b")
+        self.assertEqual(row["dir"], "out")
+        self.assertEqual(payload["overrides_applied"], 0)
+
+    def test_an_over_long_type_is_clamped(self):
+        payload = analyse(self.SOURCE, overrides={"b": {"type": "x" * 500}})
+        row = next(item for item in payload["interface"]["rows"] if item["name"] == "b")
+        self.assertLessEqual(len(row["type"]), MAX_TYPE_LEN)
+
+    def test_the_return_row_is_locked(self):
+        payload = analyse("int f(int a) { return a; }")
+        row = payload["interface"]["rows"][-1]
+        self.assertEqual(row["name"], "return")
+        self.assertTrue(row["locked"])
+        self.assertEqual(row["edited"], [])
+
+    def test_overrides_do_not_leak_between_calls(self):
+        analyse(self.SOURCE, overrides={"b": {"dir": "in"}})
+        payload = analyse(self.SOURCE)["interface"]
+        row = next(item for item in payload["rows"] if item["name"] == "b")
+        self.assertEqual(row["dir"], "out")
+        self.assertEqual(payload["edited_count"], 0)
 
 
 class PayloadTests(unittest.TestCase):

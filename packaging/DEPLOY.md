@@ -19,8 +19,8 @@ docker compose up -d --build
 不想用 compose：
 
 ```bash
-docker build -t cflowchart:0.6.1 .
-docker run -d --name cflowchart -p 8765:8765 --restart unless-stopped cflowchart:0.6.1
+docker build -t cflowchart:0.7.0 .
+docker run -d --name cflowchart -p 8765:8765 --restart unless-stopped cflowchart:0.7.0
 ```
 
 查看日志、停止：

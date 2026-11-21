@@ -45,6 +45,21 @@ This is a syntactic read of the tree, not a type checker:
   constants, not interface variables.  ``OCP_LIMIT`` is a limit, not a signal;
   listing it would bury the three rows that matter.
 
+Every one of those judgements lives in a table, not in an ``if``:
+
+``CANDIDATE_RULES``
+    which identifiers are allowed into the table at all (parameters, locals,
+    macros, all-caps constants, callees are dropped, in that order);
+``WRITE_FORMS`` / ``LOCAL_FORMS``
+    which syntax counts as a write that reaches the caller, and which only
+    touches a local copy;
+``DIRECTION_RULES``
+    evidence -> direction, evaluated top to bottom, first match wins.
+
+Changing how the tool classifies something means editing one row of one of
+those tables -- the scanner, the table in the UI and the rules panel all read
+the same objects.  :func:`rules_table` renders them for the page.
+
 Line numbers are relative to the source the user pasted, exactly like the CFG,
 so a row in the UI can jump to the line it came from.
 """
@@ -53,7 +68,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 from tree_sitter import Node as TSNode
 
@@ -89,6 +104,320 @@ _CAPS = re.compile(r"^[A-Z_][A-Z0-9_]*$")
 _NAMED_CONSTANTS = {"NULL", "true", "false", "nullptr", "errno"}
 
 _IDENT_CHAR = re.compile(r"[A-Za-z0-9_]")
+
+
+# =====================================================================
+# Rule tables
+#
+# These are the single place where "what counts as an input" is decided.
+# Everything below (the scanner, the JSON payload, the rules panel in the
+# page) reads them; nothing else hard-codes a direction.  Adding a rule means
+# appending a row -- keep DIRECTION_RULES ordered, the first match wins and
+# the last row must be the catch-all.
+# =====================================================================
+
+#: Directions the tool can emit and the UI can offer, in menu order.
+DIRECTIONS: tuple[str, ...] = ("in", "out", "inout", "unused")
+
+#: Longest accepted type override.  A type is a label in a table, not a
+#: paragraph, and an unbounded string would wreck the column layout.
+MAX_TYPE_LEN = 64
+
+
+@dataclass(frozen=True)
+class Facts:
+    """What the function body does with one candidate name.
+
+    ``writes`` counts only assignments the *caller* can observe; a write to a
+    local copy lands in ``local_writes`` and never makes a row an output.
+    ``address_lines`` records where the address escapes to a callee: it cannot
+    change the direction without a call graph, but the note reports it.
+    """
+
+    reads: int = 0
+    writes: int = 0
+    local_writes: int = 0
+    address_lines: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
+class Rule:
+    """One row of the direction table: evidence in, direction out."""
+
+    key: str
+    direction: str
+    label: str
+    explain: str
+    test: Callable[[Facts], bool]
+
+
+#: Ordered: read-write before write-only before read-only, catch-all last.
+DIRECTION_RULES: tuple[Rule, ...] = (
+    Rule(
+        key="write_and_read",
+        direction="inout",
+        label="既读又写",
+        explain="函数读了它，也写了它；调用方看到的是改过之后的值，所以是读写接口。",
+        test=lambda f: f.writes > 0 and f.reads > 0,
+    ),
+    Rule(
+        key="write_only",
+        direction="out",
+        label="只写不读",
+        explain="函数只往里写，从不读回来——典型的结果缓冲区、状态标志。",
+        test=lambda f: f.writes > 0,
+    ),
+    Rule(
+        key="read_only",
+        direction="in",
+        label="只读",
+        explain="只读取、不写入，数据由调用方或模块外部提供。",
+        test=lambda f: f.reads > 0,
+    ),
+    Rule(
+        key="never_referenced",
+        direction="unused",
+        label="没有任何引用",
+        explain="函数体里既没读也没写；多半是重构后留下的形参，值得删掉。",
+        test=lambda f: True,
+    ),
+)
+
+
+def classify(facts: Facts) -> str:
+    """Direction for one candidate, decided by :data:`DIRECTION_RULES`."""
+    for rule in DIRECTION_RULES:
+        if rule.test(facts):
+            return rule.direction
+    return "unused"  # unreachable: the table ends with a catch-all
+
+
+@dataclass(frozen=True)
+class Candidate:
+    """Facts about a bare identifier, used to decide if it belongs in a row."""
+
+    name: str
+    is_param: bool = False
+    is_local: bool = False
+    is_macro: bool = False
+    is_callee: bool = False
+    is_constant: bool = False
+
+
+@dataclass(frozen=True)
+class CandidateRule:
+    """One row of the candidate table: why an identifier is *not* an interface."""
+
+    key: str
+    label: str
+    explain: str
+    test: Callable[[Candidate], bool]
+
+
+#: Ordered: cheapest and most certain exclusions first.  A row only has to
+#: explain itself in the rules panel; the scanner asks "any match?".
+CANDIDATE_RULES: tuple[CandidateRule, ...] = (
+    CandidateRule(
+        key="parameter",
+        label="函数形参",
+        explain="形参单独成行，不在“函数外变量”里重复出现。",
+        test=lambda c: c.is_param,
+    ),
+    CandidateRule(
+        key="local",
+        label="函数内定义",
+        explain="在函数体内声明过，是局部变量，不跨越函数边界。",
+        test=lambda c: c.is_local,
+    ),
+    CandidateRule(
+        key="macro",
+        label="宏 / #define",
+        explain="片段里 #define 过的名字是常量，不是信号或状态。",
+        test=lambda c: c.is_macro,
+    ),
+    CandidateRule(
+        key="constant",
+        label="全大写常量",
+        explain="全大写按约定是宏常量；NULL / true / false 也算常量。它们只读不写，进表只会淹没真正的接口。",
+        test=lambda c: c.is_constant,
+    ),
+    CandidateRule(
+        key="callee",
+        label="被调用的函数",
+        explain="出现在调用位置的名字是函数，不是变量。",
+        test=lambda c: c.is_callee,
+    ),
+)
+
+
+def candidate_rule(name: str, **flags: bool) -> CandidateRule | None:
+    """The first candidate rule that excludes ``name``, if any."""
+    cand = Candidate(
+        name=name,
+        is_param=flags.get("is_param", False),
+        is_local=flags.get("is_local", False),
+        is_macro=flags.get("is_macro", False),
+        is_callee=flags.get("is_callee", False),
+        is_constant=bool(_CAPS.match(name)) or name in _NAMED_CONSTANTS,
+    )
+    for rule in CANDIDATE_RULES:
+        if rule.test(cand):
+            return rule
+    return None
+
+
+@dataclass(frozen=True)
+class WriteForm:
+    """One syntax form on the left of an ``=``, and what it reaches."""
+
+    key: str
+    pattern: str
+    reaches_caller: bool
+    explain: str
+    test: Callable[[TSNode], bool]
+
+
+def _is_pointer_or_subscript(node: TSNode) -> bool:
+    return node.type in ("pointer_expression", "subscript_expression")
+
+
+def _is_arrow_member(node: TSNode) -> bool:
+    if node.type != "field_expression":
+        return False
+    operator = node.child_by_field_name("operator")
+    return operator is not None and _text(operator) == "->"
+
+
+#: Syntax that writes memory the caller owns.  ``->`` only compiles on a
+#: pointer, and C has no by-value arrays, so the node type is enough evidence.
+WRITE_FORMS: tuple[WriteForm, ...] = (
+    WriteForm(
+        key="deref",
+        pattern="*p = x",
+        reaches_caller=True,
+        explain="解引用赋值，改的是调用方那块内存。",
+        test=_is_pointer_or_subscript,
+    ),
+    WriteForm(
+        key="subscript",
+        pattern="p[i] = x",
+        reaches_caller=True,
+        explain="下标赋值，数组或缓冲区的内容被改写。",
+        test=lambda node: node.type == "subscript_expression",
+    ),
+    WriteForm(
+        key="member_arrow",
+        pattern="p->f = x",
+        reaches_caller=True,
+        explain="箭头访问要求左边是指针，写的是调用方的结构体。",
+        test=_is_arrow_member,
+    ),
+)
+
+#: Syntax that only touches a local copy: the parameter itself, or the copy of
+#: a struct passed by value.  Kept as a table so the panel can explain why a
+#: suspicious-looking assignment is not an output.
+LOCAL_FORMS: tuple[WriteForm, ...] = (
+    WriteForm(
+        key="rebind",
+        pattern="p = x",
+        reaches_caller=False,
+        explain="只把本地指针指向别处，调用方的内存没变。",
+        test=lambda node: node.type == "identifier",
+    ),
+    WriteForm(
+        key="member_dot",
+        pattern="c.f = x",
+        reaches_caller=False,
+        explain="点号访问按值取到的是副本，改副本调用方看不见。",
+        test=lambda node: node.type == "field_expression" and not _is_arrow_member(node),
+    ),
+)
+
+
+def write_form(node: TSNode) -> WriteForm | None:
+    """Which write form ``node`` is, if any."""
+    for form in (*WRITE_FORMS, *LOCAL_FORMS):
+        if form.test(node):
+            return form
+    return None
+
+
+@dataclass(frozen=True)
+class Override:
+    """A hand edit from the table: what the user wants instead of the guess."""
+
+    direction: str | None = None
+    type: str | None = None
+
+
+def normalise_overrides(raw: Any) -> dict[str, Override]:
+    """Validate the page's ``overrides`` blob into something worth applying.
+
+    Bad values are dropped rather than raising: a direction outside
+    :data:`DIRECTIONS` would render a colour class that does not exist, and an
+    over-long type would wreck the column layout.  Names that no longer exist
+    are kept -- they may come back after the next edit -- and simply go
+    unmatched.
+    """
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, Override] = {}
+    for name, change in raw.items():
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+            continue
+        if not isinstance(change, dict):
+            continue
+        direction = change.get("dir")
+        if not isinstance(direction, str) or direction not in DIRECTIONS:
+            direction = None
+        typ = change.get("type")
+        if isinstance(typ, str):
+            typ = _squash(typ)[:MAX_TYPE_LEN] or None
+        else:
+            typ = None
+        if direction or typ:
+            out[name] = Override(direction=direction, type=typ)
+    return out
+
+
+def apply_overrides(interface: Interface, raw: Any) -> int:
+    """Apply a raw ``overrides`` blob to ``interface``; returns rows changed."""
+    return interface.apply_overrides(normalise_overrides(raw))
+
+
+def rules_table() -> list[dict[str, Any]]:
+    """The rule tables as JSON, for the rules panel in the page."""
+    return [
+        {
+            "key": "direction",
+            "title": "方向判定",
+            "hint": "从上往下取第一条命中的规则，所以顺序就是优先级。",
+            "columns": ["条件", "方向", "说明"],
+            "rows": [
+                [rule.label, _DIR_LABEL.get(rule.direction, rule.direction), rule.explain]
+                for rule in DIRECTION_RULES
+            ],
+        },
+        {
+            "key": "candidate",
+            "title": "哪些名字不算接口",
+            "hint": "出现在这张表里的标识符不会生成行。",
+            "columns": ["排除项", "依据"],
+            "rows": [[rule.label, rule.explain] for rule in CANDIDATE_RULES],
+        },
+        {
+            "key": "evidence",
+            "title": "哪些写法算“写”",
+            "hint": "赋值左边长什么样，决定这次赋值算不算动到调用方的数据。",
+            "columns": ["写法", "算不算写", "说明"],
+            "rows": [
+                [form.pattern, "算（输出证据）" if form.reaches_caller else "不算（本地）",
+                 form.explain]
+                for form in (*WRITE_FORMS, *LOCAL_FORMS)
+            ],
+        },
+    ]
 
 
 def _idents(node: TSNode) -> Iterable[TSNode]:
@@ -159,6 +488,12 @@ class Param:
     address_lines: list[int] = field(default_factory=list)
     address_callee: str = ""
     line: int = 0
+    #: What the rule table decided.  Kept apart from ``direction`` so the page
+    #: can offer "restore the inferred value" and mark a row as edited.
+    inferred: str = ""
+    inferred_type: str = ""
+    #: Fields the user changed by hand: ``{"dir"}``, ``{"type"}`` or both.
+    edited: set[str] = field(default_factory=set)
 
     @property
     def is_output(self) -> bool:
@@ -167,6 +502,10 @@ class Param:
     @property
     def label(self) -> str:
         return _DIR_LABEL.get(self.direction, self.direction)
+
+    @property
+    def inferred_label(self) -> str:
+        return _DIR_LABEL.get(self.inferred or self.direction, self.direction)
 
     @property
     def origin_label(self) -> str:
@@ -187,6 +526,12 @@ class Param:
         if self.address_lines:
             where = f"传给 {self.address_callee}()" if self.address_callee else "被取用"
             parts.append(f"地址{where}，可能被写")
+        # A hand-edited row still shows the evidence underneath: the note says
+        # why the tool thought what it thought, and that a human disagreed.
+        if "dir" in self.edited and self.inferred and self.inferred != self.direction:
+            parts.append(f"方向人工指定（推断为{self.inferred_label}）")
+        if "type" in self.edited:
+            parts.append("类型人工指定")
         return " · ".join(parts) or "—"
 
     def to_row(self) -> dict[str, Any]:
@@ -203,6 +548,11 @@ class Param:
             "origin_label": self.origin_label,
             "note": self.note(),
             "line": line,
+            "locked": False,
+            "inferred": self.inferred or self.direction,
+            "inferred_label": self.inferred_label,
+            "inferred_type": self.inferred_type or self.type,
+            "edited": sorted(self.edited),
         }
 
     def to_dict(self) -> dict[str, Any]:
@@ -218,6 +568,8 @@ class Param:
             "line": self.line,
             "reads": self.reads,
             "write_lines": list(self.write_lines),
+            "inferred": self.inferred or self.direction,
+            "edited": sorted(self.edited),
         }
 
 
@@ -262,6 +614,13 @@ class Interface:
             "origin_label": _ORIGIN_LABEL["return"],
             "note": note,
             "line": self.return_lines[0] if self.return_lines else 0,
+            # The return row is the signature's own business: retyping it here
+            # would only relabel a line the compiler owns.
+            "locked": True,
+            "inferred": "out" if self.returns_value else "none",
+            "inferred_label": "输出" if self.returns_value else "—",
+            "inferred_type": self.return_type,
+            "edited": [],
         }
 
     def to_row_set(self) -> list[dict[str, Any]]:
@@ -291,7 +650,43 @@ class Interface:
             "extern_count": len(self.externs),
             "rows": self.to_row_set(),
             "counts": counts,
+            "edited_count": sum(1 for item in [*self.params, *self.externs] if item.edited),
         }
+
+    def rows_by_name(self) -> dict[str, Param]:
+        """Editable rows keyed by name; the return row is not editable."""
+        return {item.name: item for item in [*self.params, *self.externs]}
+
+    def apply_overrides(self, overrides: dict[str, Override]) -> int:
+        """Apply the user's hand edits; returns how many rows changed.
+
+        The inferred values stay on the row, so the page can show
+        "人工指定（推断为输出）" and offer a reset.  Direction edits also flow
+        into :func:`node_tints`, which is why they are applied *before* the
+        diagram is rendered rather than patched in the browser.
+        """
+        editable = self.rows_by_name()
+        applied = 0
+        for name, change in overrides.items():
+            row = editable.get(name)
+            if row is None:
+                continue
+            touched = False
+            if change.direction and change.direction in DIRECTIONS:
+                if not row.inferred:
+                    row.inferred = row.direction
+                row.direction = change.direction
+                row.edited.add("dir")
+                touched = True
+            if change.type and change.type != row.type:
+                if not row.inferred_type:
+                    row.inferred_type = row.type
+                row.type = change.type
+                row.edited.add("type")
+                touched = True
+            if touched:
+                applied += 1
+        return applied
 
 
 def _parameters(func_node: TSNode, offset: int) -> list[Param]:
@@ -345,20 +740,15 @@ def _empty_scan(names: set[str]) -> dict[str, Any]:
 def _writes_through(target: TSNode) -> bool:
     """True when assigning to ``target`` changes memory the caller owns.
 
-    The syntax answers this without types:
-
-    * ``*p = …`` only compiles when ``p`` is a pointer.
-    * ``p->f = …`` likewise -- ``->`` requires a pointer.
-    * ``p[i] = …`` requires an array or pointer, and C has no by-value arrays.
-    * a bare ``p = …`` or ``c.f = …`` writes a local: the parameter itself, or
-      the copy of a struct passed by value.
+    The decision is the ``reaches_caller`` column of :data:`WRITE_FORMS` /
+    :data:`LOCAL_FORMS`; this function is only the lookup.  The syntax answers
+    it without types: ``*p = …`` only compiles when ``p`` is a pointer,
+    ``p->f = …`` likewise, and ``p[i] = …`` requires an array or pointer (C has
+    no by-value arrays), whereas a bare ``p = …`` or ``c.f = …`` writes a local
+    copy.
     """
-    if target.type in ("pointer_expression", "subscript_expression"):
-        return True
-    if target.type == "field_expression":
-        operator = target.child_by_field_name("operator")
-        return operator is not None and _text(operator) == "->"
-    return False
+    form = write_form(target)
+    return bool(form and form.reaches_caller)
 
 
 def _lvalue_bases(node: TSNode) -> set[str]:
@@ -500,7 +890,9 @@ def _externs(body: TSNode | None, params: list[Param], offset: int,
 
     local_names = _locals(body)
     file_scope = _file_scope(root)
-    skip = {param.name for param in params} | set(local_names) | _macro_names(root)
+    macros = _macro_names(root)
+    param_names = {param.name for param in params}
+    skip = param_names | set(local_names) | macros
 
     callees: set[int] = set()
     for node in walk(body):
@@ -514,9 +906,16 @@ def _externs(body: TSNode | None, params: list[Param], offset: int,
         if node.type != "identifier":
             continue
         name = _text(node)
-        if name in skip or name in _NAMED_CONSTANTS or _CAPS.match(name):
+        if name in skip:
             continue
-        if node.start_byte in callees:
+        excluded = candidate_rule(
+            name,
+            is_param=name in param_names,
+            is_local=name in local_names,
+            is_macro=name in macros,
+            is_callee=node.start_byte in callees,
+        )
+        if excluded is not None:
             continue
         if name not in order:
             order.append(name)
@@ -589,14 +988,16 @@ def _externs(body: TSNode | None, params: list[Param], offset: int,
     for name in order:
         writes = sorted(set(written[name]))
         count = reads[name]
-        if writes and count:
-            direction = "inout"
-        elif writes:
-            direction = "out"
-        elif count:
-            direction = "in"
-        else:
+        if not writes and not count:
+            # Never referenced after the first pass: not a boundary at all.
             continue
+        direction = classify(
+            Facts(
+                reads=count,
+                writes=len(writes),
+                address_lines=tuple(sorted(set(address[name]))),
+            )
+        )
         known = name in file_scope
         rows.append(
             Param(
@@ -604,6 +1005,7 @@ def _externs(body: TSNode | None, params: list[Param], offset: int,
                 type=file_scope.get(name, "—"),
                 decl="",
                 direction=direction,
+                inferred=direction,
                 origin="file" if known else "extern",
                 reads=count,
                 write_lines=writes,
@@ -684,14 +1086,16 @@ def _apply_scan(param: Param, scan: dict[str, Any]) -> None:
     param.first_read_line = scan["first"].get(param.name)
     param.local_write = param.name in scan["local"]
 
-    if param.write_lines and param.reads:
-        param.direction = "inout"
-    elif param.write_lines:
-        param.direction = "out"
-    elif param.reads:
-        param.direction = "in"
-    else:
-        param.direction = "unused"
+    param.direction = classify(
+        Facts(
+            reads=param.reads,
+            # A pointer dereference reached through `*p = …` is a write; a
+            # rebind of `p` itself was parked in `local` by the scanner.
+            writes=len(param.write_lines),
+            local_writes=1 if param.local_write else 0,
+        )
+    )
+    param.inferred = param.direction
 
 
 def _return_info(func_node: TSNode, offset: int) -> tuple[list[str], list[int]]:

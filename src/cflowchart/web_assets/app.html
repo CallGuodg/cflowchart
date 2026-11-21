@@ -40,6 +40,9 @@
       <span class="pane-title">源代码</span>
       <span class="meta" id="codeMeta">0 行</span>
       <span class="grow"></span>
+      <span class="focus-pill" id="focusPill" hidden></span>
+      <button id="btnFocus" class="btn tiny" title="高亮光标处的变量，代码区和流程图同时标出（Shift+F8）"
+              >⌖ 高亮</button>
       <button id="btnClear" class="btn tiny">清空</button>
     </div>
     <div class="editor">
@@ -62,6 +65,7 @@
           <i class="sw out"></i>输出
           <i class="sw both"></i>读写
         </span>
+        <button id="btnRules" class="btn tiny" title="判定规则表：改了方向/类型之前，先看它是怎么判的">规则</button>
         <button id="btnCopyTsv" class="btn tiny" title="制表符分隔，直接粘进 Excel / WPS">复制表格</button>
         <button id="btnCopyMd" class="btn tiny" title="Markdown 表格，贴进文档或 PR">MD</button>
         <button id="btnIfaceToggle" class="btn tiny icon" aria-expanded="true"
@@ -70,7 +74,12 @@
       <div class="iface-body" id="ifaceBody">
         <table class="iface-table">
           <thead>
-            <tr><th>名称</th><th>来源</th><th>类型</th><th>方向</th><th>说明</th></tr>
+            <tr>
+              <th>名称</th><th>来源</th>
+              <th title="点击可改：类型是给人看的标签，改它不影响流程图">类型 ✎</th>
+              <th title="点击可改：方向会同时改变代码高亮和流程图配色">方向 ✎</th>
+              <th>说明</th>
+            </tr>
           </thead>
           <tbody id="ifaceRows"></tbody>
         </table>
@@ -135,6 +144,16 @@
     <button id="btnCloseDiff" class="btn tiny">关闭</button>
   </div>
   <div class="diff-list" id="diffList"></div>
+</div>
+
+<div class="drawer" id="rulesDrawer" hidden>
+  <div class="drawer-head">
+    <strong>接口判定规则</strong>
+    <span class="meta" id="rulesMeta"></span>
+    <span class="grow"></span>
+    <button id="btnCloseRules" class="btn tiny">关闭</button>
+  </div>
+  <div class="rules-list" id="rulesList"></div>
 </div>
 
 <div class="drawer" id="drawer" hidden>

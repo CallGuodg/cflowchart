@@ -47,6 +47,12 @@
   --io-in-soft: #dbeafe;
   --io-out: #16a34a;
   --io-out-soft: #dcfce7;
+
+  /* the variable focus (Shift+F8).  Amber, because everything else in the
+     editor is already spoken for: blue/green mean direction, red/amber/blue
+     mean diff.  Focus is transient, so it may shout a little. */
+  --focus: #d97706;
+  --focus-soft: #fef3c7;
 }
 
 html[data-theme="dark"] {
@@ -86,6 +92,9 @@ html[data-theme="dark"] {
   --io-in-soft: rgba(96, 165, 250, .22);
   --io-out: #86efac;
   --io-out-soft: rgba(74, 222, 128, .18);
+
+  --focus: #fbbf24;
+  --focus-soft: rgba(251, 191, 36, .28);
 }
 
 * { box-sizing: border-box; }
@@ -351,6 +360,41 @@ body { display: flex; flex-direction: column; }
   text-underline-offset: 2px;
 }
 
+/* Variable focus (Shift+F8).  A ring rather than a border: the highlight layer
+   is positioned pixel-for-pixel under the textarea, so any box metric would
+   push the two layers out of alignment.  Declared after the direction classes
+   so it wins over their background. */
+.tok-focus, .tok-focus.tok-in, .tok-focus.tok-out, .tok-focus.tok-inout {
+  background: var(--focus-soft);
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1.5px var(--focus);
+  text-decoration: none;
+}
+
+.focus-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--focus-soft);
+  border: 1px solid var(--focus);
+  color: var(--focus);
+  font-family: var(--mono);
+  font-size: 11px;
+  max-width: 46%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.focus-pill b { font-weight: 700; }
+.focus-pill .off {
+  color: var(--faint);
+  border-left: 1px solid var(--border-strong);
+  padding-left: 5px;
+  margin-left: 1px;
+}
+
 /* ---------------- interface panel ---------------- */
 .iface {
   flex: 0 0 auto;
@@ -470,6 +514,93 @@ body { display: flex; flex-direction: column; }
 
 .iface-empty { color: var(--faint); font-size: 11.5px; padding: 10px 2px; margin: 0; }
 
+/* Type and direction are editable in place.  The control has to stay compact
+   enough for a 5-column table, so it is borderless until hovered/focused: a
+   grid of boxed dropdowns would read as a form, not as a reading of the code. */
+.iface-table select {
+  font: inherit;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 0 2px;
+  max-width: 132px;
+  cursor: pointer;
+  outline: none;
+}
+.iface-table select:hover { border-color: var(--border-strong); background: var(--panel); }
+.iface-table select:focus { border-color: var(--accent); background: var(--panel); }
+.iface-table tr.is-edited select { font-weight: 600; }
+/* The direction menu keeps the coloured text the old pill had, so a scan down
+   the column still reads as blue = in, green = out. */
+.iface-table select.iv-dir { font-family: var(--ui); }
+.iface-table tr.dir-in select.iv-dir { color: var(--io-in); }
+.iface-table tr.dir-out select.iv-dir { color: var(--io-out); }
+.iface-table tr.dir-inout select.iv-dir {
+  color: var(--io-in);
+  /* blue text over a green rule: the same read-write encoding the code layer
+     uses (blue background, green underline) and the chart (blue fill, green
+     border). */
+  border-bottom-color: var(--io-out);
+}
+.iface-table tr.dir-unused select.iv-dir,
+.iface-table tr.dir-none select.iv-dir { color: var(--faint); }
+.iface-table tr.locked select { display: none; }
+.iface-table .locked-type { color: var(--muted); }
+/* A hand-edited cell keeps a small mark: the reader must be able to tell the
+   tool's guess from their colleague's correction. */
+.iv-mark {
+  color: var(--focus);
+  font-size: 9px;
+  vertical-align: super;
+  margin-left: 1px;
+}
+
+/* ---------------- rules drawer ---------------- */
+.rules-list {
+  overflow: auto;
+  padding: 10px 14px 16px;
+  font-size: 12px;
+}
+.rules-group + .rules-group { margin-top: 16px; }
+.rules-group h4 {
+  margin: 0 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.rules-group .hint {
+  margin: 0 0 6px;
+  color: var(--faint);
+  font-size: 11.5px;
+}
+.rules-group table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+.rules-group th {
+  text-align: left;
+  font-weight: 600;
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: .4px;
+  color: var(--faint);
+  border-bottom: 1px solid var(--border);
+  padding: 3px 8px 3px 0;
+  white-space: nowrap;
+}
+.rules-group td {
+  padding: 4px 8px 4px 0;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.rules-group td:last-child { font-family: var(--ui); color: var(--muted); }
+.rules-group tr:last-child td { border-bottom: 0; }
+.rules-list .empty { color: var(--faint); padding: 24px; text-align: center; }
+
 /* ---------------- flowchart viewport ---------------- */
 .viewport {
   position: relative;
@@ -538,6 +669,19 @@ body { display: flex; flex-direction: column; }
 .canvas g.node.flash polygon,
 .canvas g.node.flash path {
   stroke: var(--accent) !important;
+  stroke-width: 3px !important;
+}
+
+/* Variable focus in the chart: everything else fades, the nodes that mention
+   the focused name keep their full colour and get an amber ring.  The ring is
+   also written as an inline !important style by app.js, because Mermaid ships
+   its classDef rules inside the SVG and they would otherwise win. */
+.canvas.focus-mode g.node { opacity: .3; transition: opacity .15s; }
+.canvas.focus-mode g.node.var-hit { opacity: 1; }
+.canvas g.node.var-hit rect,
+.canvas g.node.var-hit polygon,
+.canvas g.node.var-hit path {
+  stroke: var(--focus) !important;
   stroke-width: 3px !important;
 }
 
