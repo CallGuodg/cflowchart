@@ -31,6 +31,7 @@ from typing import Any
 from . import __version__
 from .cfg import build_cfg
 from .diff import SAME, DiffResult, diff_cfgs, render_diff_text
+from .interface import apply_overrides, extract_interface, node_tints, rules_table
 from .ir import CFG
 from .parser import list_functions, parse_function_source, parse_source
 from .render.mermaid import render_mermaid
@@ -161,12 +162,18 @@ def analyse(
     function: str | None = None,
     wrap: int = 46,
     baseline: str | None = None,
+    overrides: Any = None,
 ) -> dict[str, Any]:
     """Build the JSON payload the UI needs for one render.
 
     Never raises for bad input: a half-typed function is the normal state of an
     editor, so parse failures come back as ``{"ok": false, ...}`` and the page
     keeps showing the last good diagram.
+
+    ``overrides`` carries the user's hand edits from the interface table
+    (``{"name": {"dir": "out", "type": "uint16_t"}}``).  They are applied
+    before the diagram is rendered, so a row flipped to "输出" turns green in
+    the chart as well -- the table and the picture cannot disagree.
     """
     started = time.perf_counter()
     try:
@@ -207,6 +214,21 @@ def analyse(
         return {"ok": False, "error": str(exc), "functions": _function_summary(source)}
     cfg.source_file = "<editor>"
 
+    # A malformed declaration must never cost the diagram: an interface table
+    # is a reading aid, the graph is the deliverable.
+    try:
+        interface = extract_interface(info, line_offset=offset)
+    except Exception:  # pragma: no cover - defensive
+        interface = None
+    edited = 0
+    if interface is not None:
+        try:
+            edited = apply_overrides(interface, overrides)
+        except Exception:  # pragma: no cover - defensive
+            # A bad override blob must not cost the table either.
+            edited = 0
+    tints = node_tints(interface, cfg) if interface is not None else None
+
     diff: dict[str, Any] | None = None
     highlight: dict[str, list[int]] | None = None
     ghosts = None
@@ -220,7 +242,9 @@ def analyse(
             highlight = result.highlight()
             ghosts = [n for n in result.removed_nodes() if n.label]
 
-    diagram = render_mermaid(cfg, wrap=wrap, style=True, highlight=highlight, removed=ghosts)
+    diagram = render_mermaid(
+        cfg, wrap=wrap, style=True, highlight=highlight, removed=ghosts, tint=tints
+    )
 
     signature = next((f.signature for f in functions if f.name == info.name), info.signature)
     return {
@@ -233,6 +257,9 @@ def analyse(
         "stats": cfg.statistics(),
         "warnings": cfg.validate(),
         "diff": diff,
+        "interface": interface.to_dict() if interface is not None else None,
+        # Echoed back so the page knows its edits landed, and how many did.
+        "overrides_applied": edited,
         "nodes": [
             {"id": n.id, "kind": n.kind.value, "start_line": n.start_line, "end_line": n.end_line}
             for n in cfg.nodes
@@ -305,6 +332,11 @@ class _Handler(BaseHTTPRequestHandler):
         if route == "/api/health":
             self._send_json({"ok": True, "version": __version__})
             return
+        if route == "/api/rules":
+            # The interface rules are data, not prose: the page renders the
+            # same table the scanner walks, so documentation cannot drift.
+            self._send_json({"ok": True, "groups": rules_table()})
+            return
         self._send(b"not found", "text/plain; charset=utf-8", 404)
 
     def do_POST(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
@@ -338,6 +370,7 @@ class _Handler(BaseHTTPRequestHandler):
                 function=request.get("function") or None,
                 wrap=request.get("wrap", 46),
                 baseline=baseline if isinstance(baseline, str) else None,
+                overrides=request.get("overrides"),
             )
         except Exception as exc:  # pragma: no cover - last-resort guard
             # analyse() is defensive, so this means a bug in our own code.  Say

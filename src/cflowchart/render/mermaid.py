@@ -82,6 +82,19 @@ _HIGHLIGHT = {
     "flow": "fill:#93c5fd,stroke:#1d4ed8,stroke-width:2.4px",
 }
 
+# Interface tinting: pale fills one step stronger than the ordinary kind
+# palette, plus a 2px border, because a plain `proc` box is white and an
+# `entry` box is already pale blue -- the tint has to be distinguishable from
+# both without shouting.
+#
+# `both` is blue fill + green border: the same encoding the editor uses for a
+# read-write parameter (blue background, green underline).
+_TINT = {
+    "in": "fill:#bfdbfe,stroke:#2563eb,stroke-width:2px",
+    "out": "fill:#bbf7d0,stroke:#16a34a,stroke-width:2px",
+    "both": "fill:#bfdbfe,stroke:#16a34a,stroke-width:2px",
+}
+
 
 def render_mermaid(
     cfg: CFG,
@@ -90,6 +103,7 @@ def render_mermaid(
     style: bool = True,
     highlight: dict[str, list[int]] | None = None,
     removed: Sequence[Node] | None = None,
+    tint: dict[int, str] | None = None,
 ) -> str:
     """Render the CFG as a Mermaid ``flowchart`` definition.
 
@@ -101,6 +115,11 @@ def render_mermaid(
     graph.  They cannot be coloured in place -- they are gone -- so they go
     into a dashed red cluster of their own.  A comparison that only shows what
     survived would hide exactly the change a reviewer is looking for.
+
+    ``tint`` maps node id to ``in`` / ``out`` / ``both`` for the interface
+    view.  A diff wins over a tint for the same node: the diff is about this
+    edit, the tint is about the function, and mixing the two colours on one
+    box produces a shade that means neither.
     """
     direction = "TD"
     lines = [f"flowchart {direction}"]
@@ -153,8 +172,16 @@ def render_mermaid(
             for node_id in ids:
                 marked[node_id] = status
 
+        tinted: dict[str, list[str]] = {}
+        for node_id, level in (tint or {}).items():
+            if level in _TINT and node_id not in marked:
+                tinted.setdefault(level, []).append(f"n{node_id}")
+        tint_ids = {nid for ids in tinted.values() for nid in ids}
+
         for node in cfg.nodes:
             if node.id in marked:
+                continue
+            if f"n{node.id}" in tint_ids:
                 continue
             css = {
                 NodeKind.ENTRY: "entry",
@@ -170,6 +197,10 @@ def render_mermaid(
                 buckets.setdefault(css, []).append(f"n{node.id}")
         for css, ids in buckets.items():
             lines.append(f"    class {','.join(ids)} {css}")
+
+        for level, ids in tinted.items():
+            lines.append(f"    classDef iovar_{level} {_TINT[level]},color:#1f2937")
+            lines.append(f"    class {','.join(ids)} iovar_{level}")
 
         for status, spec in _HIGHLIGHT.items():
             ids = [f"n{i}" for i, s in marked.items() if s == status]

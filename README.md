@@ -51,6 +51,77 @@ cflowchart serve -p 8800 --no-browser
 - **离线可用**：Mermaid 由本地服务提供，不连外网
 - **纯本地**：只监听 `127.0.0.1`，代码不上传、不落盘，刷新后靠 localStorage 恢复上次内容
 - **两种刷新方式**：`自动`跟随输入，`手动`改完再刷新并把差异画在图上（下一节）
+- **接口变量表**：函数下方列出所有跨越函数边界的变量——形参、文件级 / 外部变量、返回值，
+  逐个标方向与类型，代码和流程图同步上色，见下一节
+- **表和图都能改**：类型与方向是下拉菜单，改完立刻同步到代码高亮和流程图（记在本地，下次还在）
+- **`Shift+F8` 跟着变量走**：光标停在某个变量上按一下，代码区和流程图同时把它标出来
+
+### 接口变量：谁进来、谁出去
+
+函数下方那张表回答的是一个具体问题：**这个函数到底改了哪些调用方看得见的东西**。
+
+只看形参是不够的。控制代码里大量接口是文件级状态（`g_duty`、`g_fault`、CAN 缓冲），
+一个二十行、没有参数的 task 照样读三个全局量、写两个。所以判据有两条：
+
+1. **是不是这个函数自己定义的** —— 不是（形参也为「不是」，但单独归类），就可能是接口；
+2. **函数体到底读它还是写它** —— 决定方向，不是看它是不是指针。
+
+| 写成什么样 | 判定 | 理由 |
+| --- | --- | --- |
+| `*out = x` / `p->f = x` / `buf[i] = x` | 输出 | 只有指针才能这么写，改的是调用方的内存 |
+| `*acc += 1` / `(*p)++` | 读写 | 先读后写，所以既是输入也是输出 |
+| `p = q` / `c.f = x`（形参） | 不动调用方 | 改的是局部副本，会在说明列标出 |
+| `g.f = x`（文件级变量） | 输出 | 同一份共享状态，别的函数读得到 |
+| 只出现在右侧、条件里 | 输入 | |
+| 一次都没出现 | 未使用 | 多半是重构剩下的参数 |
+
+「来源」列区分三种：`参数`、`文件级`（这段代码里能找到它的声明，类型一并填上）、
+`外部`（声明不在这儿，类型显示 `—`）。返回值单独一行，说明列写清它来自哪几行、哪个表达式。
+
+以下不算接口变量：函数调用名、局部变量（含 `for (int i = ...)`）、结构体成员名、标签、
+全大写常量与 `#define`（`OCP_LIMIT` 是限值不是信号）。把指针地址交给别的函数时，
+方向不猜，只标注「地址传给 `Adc_Read()`，可能被写」。
+
+颜色在三个地方一致：代码里浅蓝底 = 输入、浅绿底 = 输出、蓝底加绿下划线 = 读写；
+流程图里引用到这些变量的节点用同样的填充与边框；表格里的标签同色系。点表格任意一行，
+编辑器跳到它出现的行。右侧「复制表格」给的是制表符分隔，可直接粘进 Excel；「MD」给
+Markdown 表格，贴进文档或 PR。
+
+> 这是语法层的判断，不是类型检查，也不是调用图：把指针传给**别的函数**再由它写回，
+> 这里看不见，只能标注地址外传。`struct` 按值传参的成员赋值算局部修改，因为调用方拿不到。
+
+#### 判错了怎么办：改一张表
+
+判定规则没有散落在 `if` 里，而是三张表，都在 `src/cflowchart/interface.py` 开头：
+
+| 表 | 管什么 |
+| --- | --- |
+| `CANDIDATE_RULES` | 哪些名字根本不进表：形参、函数内定义、宏、全大写常量、被调函数 |
+| `WRITE_FORMS` / `LOCAL_FORMS` | 赋值左边长什么样算「写到调用方内存」，什么只动本地副本 |
+| `DIRECTION_RULES` | 证据 → 方向，从上往下取第一条命中，最后一条兜底「未使用」 |
+
+加一条规则 = 往表里加一行。扫描器、网页上的表格、「规则」面板读的是同一批对象，
+所以不会出现文档说一套、代码做另一套。界面上点「规则」看到的正是这三张表（含优先级顺序）。
+
+#### 类型和方向可以改
+
+规则表是启发式，读代码的人常常比它清楚。表格里的 `类型` 和 `方向` 两列都是下拉菜单：
+
+- 方向：输入 / 输出 / 读写 / 未使用，外加「↺ 恢复推断（读写）」回到工具的判断；
+- 类型：基本类型、定宽整数、指针三组常用写法，外加「自定义…」；
+- 改动按函数存进 localStorage：下次敲字、下次打开页面都还在；改过的格子带 `●`，
+  说明列写「方向人工指定（推断为读写）」，原始判断不丢；
+- 方向一改，请求带上 `overrides` 重新出图 —— 代码高亮和流程图填充一起变，
+  不会出现表里写「输入」、图上还是绿色；
+- 类型只是给人看和导出的标签，不参与任何分析；
+- `return` 那一行不给改：方向就是函数签名定死的输出。
+
+#### Shift+F8：跟着一个变量走
+
+光标停在变量上按 `Shift+F8`（或点代码区右上角的「⌖ 高亮」）：代码区里所有同名标识符
+套上琥珀色圈，流程图里提到它的节点保留原色并加琥珀边框，其余节点淡出；标题栏出现
+`g_duty · 代码 4 · 图 4 · Esc`。再按一次或按 `Esc` 取消。匹配按整词（`out` 不会点亮
+`outer`），只作用在当前函数范围内；如果高亮的位置不在视野里，会自动滚过去。
 
 ### 改完代码，按 ⟳ 刷新看差异
 
@@ -170,8 +241,8 @@ git show HEAD~1:motor.c > /tmp/old.c && cflowchart diff /tmp/old.c motor.c --fai
 
 | 你要做什么 | 拿这个 | 需要什么 |
 |---|---|---|
-| 自己电脑上用，双击就开 | `cflowchart-0.5.1-win64.zip` | Windows 10/11 x64；exe 免依赖，`start-web.bat` 要 Python 3.10+ |
-| 部署到服务器、局域网共享 | `cflowchart-0.5.1-web.zip` | Docker，或 Python 3.9+ |
+| 自己电脑上用，双击就开 | `cflowchart-0.6.1-win64.zip` | Windows 10/11 x64；exe 免依赖，`start-web.bat` 要 Python 3.10+ |
+| 部署到服务器、局域网共享 | `cflowchart-0.6.1-web.zip` | Docker，或 Python 3.9+ |
 | 只把一张图发给别人看 | `-F html --inline-mermaid` 出的单文件 HTML | 只要浏览器 |
 
 都放在 [Releases](https://github.com/CallGuodg/cflowchart/releases) 页面，附带 `SHA256SUMS.txt`。
@@ -204,7 +275,7 @@ cflowchart.exe doctor
 ```
 
 ```text
-cflowchart   0.5.1
+cflowchart   0.6.1
 python       3.13.14  (frozen bundle)
 platform     win32
 web assets   ok  (C:\Users\you\AppData\Local\Temp\_MEIxxxx\cflowchart\web_assets, mermaid 3.2 MB)
@@ -217,14 +288,14 @@ exe 是单文件、免安装、不写注册表，删掉文件就算卸载。
 ### 二、部署 Web UI
 
 ```bash
-unzip cflowchart-0.5.1-web.zip && cd cflowchart-0.5.1-web
+unzip cflowchart-0.6.1-web.zip && cd cflowchart-0.6.1-web
 docker compose up -d --build
 ```
 
 打开 `http://<服务器地址>:8765/`。包里带一个平台无关的 wheel，没有 Docker 的机器直接：
 
 ```bash
-pip install cflowchart-0.5.1-py3-none-any.whl
+pip install cflowchart-0.6.1-py3-none-any.whl
 cflowchart serve --host 0.0.0.0 -p 8765 --no-browser
 ```
 
@@ -233,7 +304,7 @@ cflowchart serve --host 0.0.0.0 -p 8765 --no-browser
 ### 三、pip 安装（任何平台）
 
 ```bash
-pip install cflowchart-0.5.1-py3-none-any.whl
+pip install cflowchart-0.6.1-py3-none-any.whl
 python -m cflowchart.cli doctor
 ```
 
@@ -417,12 +488,18 @@ C 源码
   │                   · break/continue 延迟解析（目标节点尚未创建）
   │                   · goto 目标预扫描（支持前向跳转）
   │                   ↓
+  ├─ interface.py   函数边界：哪些变量进、哪些出（三张规则表 + 语法扫描）
+  │                   · CANDIDATE_RULES  谁不算接口
+  │                   · WRITE_FORMS      哪种赋值写到调用方
+  │                   · DIRECTION_RULES  证据 → 方向，表驱动
+  │                   ↓
   ├─ diff.py        两个 CFG 的结构对比（语句对齐 + 出边比较）
   │                   ↓
   ├─ render/        dot.py / mermaid.py / diff.py
   │                   ↓
   └─ web.py         本地 HTTP 服务：POST /api/render → Mermaid + 节点行号
-                    （带 baseline 时先用 diff.py 对比，把差异一起画进图里）
+                    （带 baseline 时先用 diff.py 对比，把差异一起画进图里；
+                      带 overrides 时先改方向再上色；GET /api/rules 给出规则表）
                     web_assets/ 前端（无框架、无构建步骤）+ 本地 Mermaid 包
 
 packaging/          分发层，不参与运行时
@@ -461,8 +538,9 @@ pip install -e .
 python -m unittest discover -s tests -v
 ```
 
-97 个测试用例，覆盖每个容易出错的形状，以及开发中修掉的真实 bug（`goto` 之后的代码丢失、注释被当成语句、
-Mermaid 短标签漏转义、空圆节点、case 边标签重复、暗色主题下文字失读、换了保护条件被当成改阈值），防止回归。
+135 个测试用例，覆盖每个容易出错的形状，以及开发中修掉的真实 bug（`goto` 之后的代码丢失、注释被当成语句、
+Mermaid 短标签漏转义、空圆节点、case 边标签重复、暗色主题下文字失读、换了保护条件被当成改阈值、
+`p = q` 被误判成写出参），防止回归。
 
 前端没有构建步骤：改 `web_assets/app.js` 或 `app.css` 后刷新页面即可，服务每次请求都从磁盘读。
 

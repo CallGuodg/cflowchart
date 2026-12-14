@@ -199,7 +199,7 @@ y = 2;
 这不是打包出错，是策略按签名判断的结果，换个目录、换个用户都一样。
 两条可用的路：
 
-1. `pip install cflowchart-0.5.1-py3-none-any.whl` —— 用已签名的 `python.exe` 加载同一套代码
+1. `pip install cflowchart-0.7.0-py3-none-any.whl` —— 用已签名的 `python.exe` 加载同一套代码
 2. 直接用源码：`python -m cflowchart.cli serve`
 
 界面和命令行行为完全一致，因为 exe 里跑的本来就是这份代码。
