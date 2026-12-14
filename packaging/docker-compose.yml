@@ -1,7 +1,7 @@
 services:
   cflowchart:
     build: .
-    image: cflowchart:0.5.1
+    image: cflowchart:0.7.0
     container_name: cflowchart
     ports:
       - "8765:8765"
