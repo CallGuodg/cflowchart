@@ -584,7 +584,7 @@ packaging/          Lớp phân phối, không tham gia lúc chạy
 
 ---
 
-## ⚠️ Giới hạn đã biết
+## ⚠ Giới hạn đã biết
 
 - **Không mở rộng macro**, nên luồng điều khiển trong `#define` không thấy được.
 - **Nhãn `goto` chỉ phân giải trong cùng hàm**; khác hàm tự nhiên không hỗ trợ (C cũng không cho phép).

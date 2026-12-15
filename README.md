@@ -585,7 +585,7 @@ packaging/          Distribution layer, not involved at runtime
 
 ---
 
-## ⚠️ Known Limitations
+## ⚠ Known Limitations
 
 - **Macros are not expanded**, so control flow inside `#define` is invisible.
 - **`goto` labels are resolved within the same function only** — cross-function is naturally unsupported (C forbids it too).

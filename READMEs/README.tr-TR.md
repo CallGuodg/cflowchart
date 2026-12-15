@@ -585,7 +585,7 @@ packaging/          Dağıtım katmanı, çalışma zamanına katılmaz
 
 ---
 
-## ⚠️ Bilinen sınırlamalar
+## ⚠ Bilinen sınırlamalar
 
 - **Makrolar açılmaz**, bu yüzden `#define` içindeki kontrol akışı görünmez.
 - **`goto` etiketleri yalnızca aynı fonksiyon içinde çözülür**; fonksiyonlar arası desteklenmez (C de izin vermez).
