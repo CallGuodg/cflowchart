@@ -13,11 +13,33 @@ cflowchart obc_control.c -f run_protection_check -F svg -o out/protection.svg
 
 ---
 
+## 目录
+
+- [效果](#效果)
+- [实时编辑：代码与流程图联动](#实时编辑代码与流程图联动)
+- [对比两个版本：diff](#对比两个版本diff)
+- [为什么不用现成工具](#为什么不用现成工具)
+- [拿到它：三种形态](#拿到它三种形态)
+- [用法](#用法)
+- [支持的控制流](#支持的控制流)
+- [设计取舍](#设计取舍)
+- [架构](#架构)
+- [已知限制](#已知限制)
+- [开发](#开发)
+- [路线图](#路线图)
+
+---
+
 ## 效果
 
 **goto 统一错误处理** —— 车载代码里最常见的保护逻辑写法，三条 `goto` 汇聚到 `shutdown` 标签：
 
+<details>
+<summary>展开流程图（长图）</summary>
+
 ![goto cleanup](docs/images/example_goto.png)
+
+</details>
 
 **switch 状态机** —— 含空 case 的 fallthrough 连线：
 
@@ -25,11 +47,21 @@ cflowchart obc_control.c -f run_protection_check -F svg -o out/protection.svg
 
 **do-while 重试循环** —— 含 `break` 提前退出：
 
+<details>
+<summary>展开流程图（长图）</summary>
+
 ![do-while retry](docs/images/example_do_while.png)
+
+</details>
 
 **嵌套 if/else-if 的 PI 调节器**：
 
+<details>
+<summary>展开流程图（长图）</summary>
+
 ![PI regulator](docs/images/example_pi_loop.png)
+
+</details>
 
 ---
 
@@ -241,8 +273,8 @@ git show HEAD~1:motor.c > /tmp/old.c && cflowchart diff /tmp/old.c motor.c --fai
 
 | 你要做什么 | 拿这个 | 需要什么 |
 |---|---|---|
-| 自己电脑上用，双击就开 | `cflowchart-0.6.1-win64.zip` | Windows 10/11 x64；exe 免依赖，`start-web.bat` 要 Python 3.10+ |
-| 部署到服务器、局域网共享 | `cflowchart-0.6.1-web.zip` | Docker，或 Python 3.9+ |
+| 自己电脑上用，双击就开 | `cflowchart-0.7.0-win64.zip` | Windows 10/11 x64；exe 免依赖，`start-web.bat` 要 Python 3.10+ |
+| 部署到服务器、局域网共享 | `cflowchart-0.7.0-web.zip` | Docker，或 Python 3.9+ |
 | 只把一张图发给别人看 | `-F html --inline-mermaid` 出的单文件 HTML | 只要浏览器 |
 
 都放在 [Releases](https://github.com/CallGuodg/cflowchart/releases) 页面，附带 `SHA256SUMS.txt`。
@@ -275,7 +307,7 @@ cflowchart.exe doctor
 ```
 
 ```text
-cflowchart   0.6.1
+cflowchart   0.7.0
 python       3.13.14  (frozen bundle)
 platform     win32
 web assets   ok  (C:\Users\you\AppData\Local\Temp\_MEIxxxx\cflowchart\web_assets, mermaid 3.2 MB)
@@ -288,14 +320,14 @@ exe 是单文件、免安装、不写注册表，删掉文件就算卸载。
 ### 二、部署 Web UI
 
 ```bash
-unzip cflowchart-0.6.1-web.zip && cd cflowchart-0.6.1-web
+unzip cflowchart-0.7.0-web.zip && cd cflowchart-0.7.0-web
 docker compose up -d --build
 ```
 
 打开 `http://<服务器地址>:8765/`。包里带一个平台无关的 wheel，没有 Docker 的机器直接：
 
 ```bash
-pip install cflowchart-0.6.1-py3-none-any.whl
+pip install cflowchart-0.7.0-py3-none-any.whl
 cflowchart serve --host 0.0.0.0 -p 8765 --no-browser
 ```
 
@@ -304,7 +336,7 @@ cflowchart serve --host 0.0.0.0 -p 8765 --no-browser
 ### 三、pip 安装（任何平台）
 
 ```bash
-pip install cflowchart-0.6.1-py3-none-any.whl
+pip install cflowchart-0.7.0-py3-none-any.whl
 python -m cflowchart.cli doctor
 ```
 
@@ -538,7 +570,7 @@ pip install -e .
 python -m unittest discover -s tests -v
 ```
 
-135 个测试用例，覆盖每个容易出错的形状，以及开发中修掉的真实 bug（`goto` 之后的代码丢失、注释被当成语句、
+162 个测试用例，覆盖每个容易出错的形状，以及开发中修掉的真实 bug（`goto` 之后的代码丢失、注释被当成语句、
 Mermaid 短标签漏转义、空圆节点、case 边标签重复、暗色主题下文字失读、换了保护条件被当成改阈值、
 `p = q` 被误判成写出参），防止回归。
 
