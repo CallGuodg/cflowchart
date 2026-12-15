@@ -98,32 +98,33 @@ git push origin v0.6.0
 
 ## 强制手段与它的边界
 
-**必须知道的前提**：本仓库是私有仓库 + GitHub Free 计划，分支保护
-（Branch protection）和 Rulesets 的 API 都返回
+**前提**：仓库已转为 public，GitHub Free 计划对公开仓库开放分支保护
+（Branch protection）与 Rulesets。私有时期那段 403
 
 ```
 Upgrade to GitHub Pro or make this repository public to enable this feature.
 ```
 
-所以服务端做不到"禁止直接 push"和"required status check"。当前实际生效的是：
+不再适用——服务端硬拦现在只是"要不要去 Settings 里打开"的问题。
+
+当前在流程层面实际生效的是：
 
 | 手段 | 强度 | 说明 |
 | --- | --- | --- |
-| `branch-policy.yml` | 红叉，不拦 | PR 方向不合规会失败，但作者仍点得动 Merge |
+| `branch-policy.yml` | 红叉，不拦 | PR 方向不合规会失败；未开 required status check 时作者仍点得动 Merge |
 | `.githooks/pre-push` | 本机拦截 | 需每人执行一次 `git config core.hooksPath .githooks`，`--no-verify` 可绕 |
-| 代码评审 | 真正有效 | 合并权限集中在少数人手里，这一条才是当下的主要防线 |
+| 代码评审 | 真正有效 | 合并权限集中在少数人手里，这一条仍是主要防线 |
 
-想把前两条升级成硬拦，三个选项：
+建议在 GitHub 仓库设置里补上服务端保护（公开仓库免费）：
 
-1. **升级 GitHub Pro / Team**（约 $4/人/月起）。私有仓库会解锁分支保护，
-   可以做到：禁止直接 push、必须走 PR、必须某个状态检查通过。
-2. **仓库转为 public**。免费获得全部保护能力，但内部工具代码会公开，
-   通常不可接受。
-3. **换到自建 Git 服务**（GitLab CE / Gitea）。服务端 pre-receive hook
-   能做任何事情，包括精确的 base/head 限制，成本是维护一台服务器。
+- **Settings → Branches**：为 `main` 和 `develop` 各加一条 branch protection rule
+  - Require a pull request before merging
+  - Require status checks to pass，勾选 `branch-policy` 的 `允许的合并方向`
+  - 禁止 force push 和删除分支
+- 或者 **Settings → Rules → New ruleset**，按 `main` / `develop` 的分支模式批量套用同样的规则。
 
-推荐顺序：先靠 Actions + 评审跑一段时间，确认这套流程真的被用起来，
-再决定是否为它付 Pro 的钱。规则本身比强制工具重要——工具只防手滑。
+打开之后，`branch-policy` 与"必须走 PR"从红叉提示升级成真正的拦截。
+规则本身比强制工具重要——工具只防手滑。
 
 ## 一次性准备（每人一次）
 

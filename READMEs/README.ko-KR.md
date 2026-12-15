@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/CallGuodg/cflowchart/releases"><img src="https://img.shields.io/badge/release-v0.7.0-2ea44f" alt="release v0.7.0" /></a>
+  <a href="https://github.com/CallGuodg/cflowchart/releases"><img src="https://img.shields.io/badge/release-v0.7.1-2ea44f" alt="release v0.7.1" /></a>
   <a href="#-개발과-릴리스"><img src="https://img.shields.io/badge/tests-162%20passing-brightgreen" alt="162 tests passing" /></a>
   <img src="https://img.shields.io/badge/python-3.9+-3776ab" alt="Python 3.9+" />
   <img src="https://img.shields.io/badge/C-tree--sitter-orange" alt="C / tree-sitter" />
@@ -120,8 +120,8 @@ cflowchart obc_control.c -f run_protection_check -F svg -o out/protection.svg
 
 | 하려는 일 | 받을 것 | 필요한 것 |
 |---|---|---|
-| 내 PC에서 더블클릭으로 실행 | `cflowchart-0.7.0-win64.zip` | Windows 10/11 x64; exe는 의존성 없음, `start-web.bat`는 Python 3.10+ |
-| 서버에 배포, LAN 공유 | `cflowchart-0.7.0-web.zip` | Docker 또는 Python 3.9+ |
+| 내 PC에서 더블클릭으로 실행 | `cflowchart-0.7.1-win64.zip` | Windows 10/11 x64; exe는 의존성 없음, `start-web.bat`는 Python 3.10+ |
+| 서버에 배포, LAN 공유 | `cflowchart-0.7.1-web.zip` | Docker 또는 Python 3.9+ |
 | 그림 한 장만 남에게 보여주기 | `-F html --inline-mermaid`로 만든 단일 HTML | 브라우저만 |
 
 모두 [Releases](https://github.com/CallGuodg/cflowchart/releases) 페이지에 있으며 `SHA256SUMS.txt`가 함께 있습니다:
@@ -156,7 +156,7 @@ cflowchart.exe doctor
 ```
 
 ```text
-cflowchart   0.7.0
+cflowchart   0.7.1
 python       3.13.14  (frozen bundle)
 platform     win32
 web assets   ok  (C:\Users\you\AppData\Local\Temp\_MEIxxxx\cflowchart\web_assets, mermaid 3.2 MB)
@@ -184,14 +184,14 @@ exe는 단일 파일, 무설치, 레지스트리 쓰기 없음 — 파일을 지
 ### 3. Web UI 배포
 
 ```bash
-unzip cflowchart-0.7.0-web.zip && cd cflowchart-0.7.0-web
+unzip cflowchart-0.7.1-web.zip && cd cflowchart-0.7.1-web
 docker compose up -d --build
 ```
 
 `http://<서버-주소>:8765/`를 엽니다. 번들에 플랫폼 독립 wheel도 들어 있으니 Docker가 없는 기기는 바로:
 
 ```bash
-pip install cflowchart-0.7.0-py3-none-any.whl
+pip install cflowchart-0.7.1-py3-none-any.whl
 cflowchart serve --host 0.0.0.0 -p 8765 --no-browser
 ```
 
@@ -200,7 +200,7 @@ LAN 공유, systemd 서비스, Nginx 리버스 프록시, 보안 경계는 번�
 ### 4. pip 설치 (모든 플랫폼)
 
 ```bash
-pip install cflowchart-0.7.0-py3-none-any.whl
+pip install cflowchart-0.7.1-py3-none-any.whl
 python -m cflowchart.cli doctor
 ```
 
@@ -639,7 +639,7 @@ feature/*  ──PR──▶  develop  ──PR──▶  main  ──분기─�
 - `main`은 `develop`에서만 병합 가능
 - `release/*`는 `main`에서만 분기 가능
 
-전체 규칙, 검증 매트릭스, 릴리스 절차, "프라이빗 저장소 Free 요금제에서 실현할 수 없는 제약"은
+전체 규칙, 검증 매트릭스, 릴리스 절차, 브랜치 정책 검사를 서버 측 강제 게이트로 바꾸는 방법은
 [`docs/branching.md`](../docs/branching.md)를 보세요. 커밋 전 로컬 가드를 켜는 것을 권장:
 
 ```bash
@@ -684,5 +684,5 @@ python packaging/build.py --skip-exe
 </p>
 
 <p align="center">
-  <sub>Proprietary · © Hanson</sub>
+  <sub><a href="../LICENSE">MIT License</a> · © Hanson</sub>
 </p>

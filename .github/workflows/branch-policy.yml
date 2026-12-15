@@ -2,13 +2,12 @@ name: branch-policy
 
 # 分支方向校验。
 #
-# 背景：本仓库是私有仓库 + GitHub Free 计划，分支保护（Branch protection）
-# 和 Rulesets 都返回 403 —— 服务端没有原生的方向约束能力。所以用 Actions
-# 把规则落成一次检查，至少让不合规的 PR 立刻变红。
+# 背景：方向约束靠 Actions 把规则落成一次检查，让不合规的 PR 立刻变红。
+# 仓库已转为 public，GitHub Free 现支持分支保护 / Rulesets；在 Settings 里
+# 把本检查设为 required status check 后，红叉即升级为服务端硬拦。
 #
-# 局限要说清楚：这是"红叉"，不是"拦截"。没有 required status check 的
-# 强制力，作者仍然点得动 Merge。真正的硬拦需要 GitHub Pro/Team。
-# 规则原文见 docs/branching.md。
+# 局限要说清楚：未配置 required status check 时这仍只是"红叉"，作者照样
+# 点得动 Merge。配置步骤见 docs/branching.md。
 
 on:
   pull_request:

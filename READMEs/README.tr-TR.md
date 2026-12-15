@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/CallGuodg/cflowchart/releases"><img src="https://img.shields.io/badge/release-v0.7.0-2ea44f" alt="release v0.7.0" /></a>
+  <a href="https://github.com/CallGuodg/cflowchart/releases"><img src="https://img.shields.io/badge/release-v0.7.1-2ea44f" alt="release v0.7.1" /></a>
   <a href="#-geliştirme-ve-sürümler"><img src="https://img.shields.io/badge/tests-162%20passing-brightgreen" alt="162 tests passing" /></a>
   <img src="https://img.shields.io/badge/python-3.9+-3776ab" alt="Python 3.9+" />
   <img src="https://img.shields.io/badge/C-tree--sitter-orange" alt="C / tree-sitter" />
@@ -120,8 +120,8 @@ cflowchart obc_control.c -f run_protection_check -F svg -o out/protection.svg
 
 | Ne yapmak istiyorsunuz | Bunu alın | Gerekenler |
 |---|---|---|
-| Kendi bilgisayarınızda çift tıklayarak açmak | `cflowchart-0.7.0-win64.zip` | Windows 10/11 x64; exe bağımlılık gerektirmez, `start-web.bat` için Python 3.10+ |
-| Sunucuya dağıtmak, LAN'da paylaşmak | `cflowchart-0.7.0-web.zip` | Docker veya Python 3.9+ |
+| Kendi bilgisayarınızda çift tıklayarak açmak | `cflowchart-0.7.1-win64.zip` | Windows 10/11 x64; exe bağımlılık gerektirmez, `start-web.bat` için Python 3.10+ |
+| Sunucuya dağıtmak, LAN'da paylaşmak | `cflowchart-0.7.1-web.zip` | Docker veya Python 3.9+ |
 | Sadece bir diyagramı birine göndermek | `-F html --inline-mermaid` ile üretilen tek dosyalık HTML | Yalnızca tarayıcı |
 
 Hepsi [Releases](https://github.com/CallGuodg/cflowchart/releases) sayfasında, `SHA256SUMS.txt` ile birlikte:
@@ -156,7 +156,7 @@ cflowchart.exe doctor
 ```
 
 ```text
-cflowchart   0.7.0
+cflowchart   0.7.1
 python       3.13.14  (frozen bundle)
 platform     win32
 web assets   ok  (C:\Users\you\AppData\Local\Temp\_MEIxxxx\cflowchart\web_assets, mermaid 3.2 MB)
@@ -184,14 +184,14 @@ exe tek dosyadır, kurulum yapmaz, kayıt defterine yazmaz — dosyayı silmek k
 ### 3. Web arayüzünü dağıtma
 
 ```bash
-unzip cflowchart-0.7.0-web.zip && cd cflowchart-0.7.0-web
+unzip cflowchart-0.7.1-web.zip && cd cflowchart-0.7.1-web
 docker compose up -d --build
 ```
 
 `http://<sunucu-adresi>:8765/` adresini açın. Pakette platformdan bağımsız bir wheel de vardır; Docker olmayan makinelerde doğrudan:
 
 ```bash
-pip install cflowchart-0.7.0-py3-none-any.whl
+pip install cflowchart-0.7.1-py3-none-any.whl
 cflowchart serve --host 0.0.0.0 -p 8765 --no-browser
 ```
 
@@ -200,7 +200,7 @@ LAN paylaşımı, systemd servisi, Nginx ters vekil ve güvenlik sınırları i�
 ### 4. pip ile kurulum (her platform)
 
 ```bash
-pip install cflowchart-0.7.0-py3-none-any.whl
+pip install cflowchart-0.7.1-py3-none-any.whl
 python -m cflowchart.cli doctor
 ```
 
@@ -624,7 +624,7 @@ feature/*  ──PR──▶  develop  ──PR──▶  main  ──dal──�
 - `main` yalnızca `develop` üzerinden birleştirilebilir
 - `release/*` yalnızca `main`'den ayrılabilir
 
-Tam kurallar, doğrulama matrisi, sürüm adımları ve "özel bir deponun Free planında uygulanamayan kısıtlar"
+Tam kurallar, doğrulama matrisi, sürüm adımları ve dal politikası denetimini sunucu tarafında zorunlu bir kapıya dönüştürme yöntemi
 [`docs/branching.md`](../docs/branching.md) dosyasında. Commit öncesi yerel koruyucuyu açmanız önerilir:
 
 ```bash
@@ -670,5 +670,5 @@ python packaging/build.py --skip-exe
 </p>
 
 <p align="center">
-  <sub>Proprietary · © Hanson</sub>
+  <sub><a href="../LICENSE">MIT License</a> · © Hanson</sub>
 </p>
