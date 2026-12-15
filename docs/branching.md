@@ -31,17 +31,27 @@ feature/*  ──PR──▶  develop  ──PR──▶  main  ──拉出─�
 
 ### 校验矩阵
 
-`.github/workflows/branch-policy.yml` 按 PR 的 base 分支判定：
+`.github/workflows/branch-policy.yml` 既在 PR 时校验合并方向，也在分支创建时校验 `release/*` 的起点：
 
-| PR base | 允许的 head | 违反时 |
-| --- | --- | --- |
-| `develop` | `feature/*` `fix/*` `hotfix/*` `chore/*` `docs/*` `refactor/*` `test/*` | 报错并给出规范前缀 |
-| `main` | 只允许 `develop` | 报错 |
-| `release/*` | 一律拒绝 | 报错 |
-| 其他 | 不限制 | — |
+| 触发 | 对象 | 允许 | 违反时 |
+| --- | --- | --- | --- |
+| PR | base `develop` | head 为 `feature/*` `fix/*` `hotfix/*` `chore/*` `docs/*` `refactor/*` `test/*` | 报错并给出规范前缀 |
+| PR | base `main` | head 只允许 `develop` | 报错 |
+| PR | base `release/*` | 一律拒绝 | 报错 |
+| PR | 其他 base | 不限制 | — |
+| 分支创建（`create` 事件） | 新建的 `release/*` | 起点必须正好是 `main` 的最新提交 | 报错 |
 
-`release/*` 的起点另有一次独立校验：分支创建时（`create` 事件）回溯它最早那个
-不在 `main` 里的提交，其父提交必须**正好等于** `main` 的最新提交，否则报错。
+#### `release/*` 起点校验（分支创建时）
+
+`release-origin` job 在**创建分支**时触发（`create` 事件、`ref_type == "branch"`、
+分支名以 `release/` 开头），不依赖 PR；分支一推上远端就检查：
+
+1. 找出 `release/*` 上第一个不在 `origin/main` 里的提交，它的**父提交**必须
+   **正好等于** `origin/main` 的最新提交。
+2. 分支上还没有新提交时，tip 本身必须正好等于 `origin/main` 的最新提交。
+3. 不满足则 job 失败：`release 起点不对`（`$REF 必须从 main 的最新提交拉出`）。
+4. 远端还查不到该分支时跳过本次检查；若 `main` 在分支创建后、检查前又前进，
+   也会按最新 `main` 校验并报错。
 
 这条校验有一个修不掉的局限：git 不记录"分支是从哪个分支拉出来的"，所以
 "从 `feature/x` 拉出的 release"和"从 `main` 拉出后又提交了同样内容"在提交图上
@@ -98,32 +108,29 @@ git push origin v0.6.0
 
 ## 强制手段与它的边界
 
-**前提**：仓库已转为 public，GitHub Free 计划对公开仓库开放分支保护
-（Branch protection）与 Rulesets。私有时期那段 403
-
-```
-Upgrade to GitHub Pro or make this repository public to enable this feature.
-```
-
-不再适用——服务端硬拦现在只是"要不要去 Settings 里打开"的问题。
-
-当前在流程层面实际生效的是：
+仓库已 public，GitHub Free 计划对公开仓库开放分支保护与 Rulesets，服务端硬拦已经打开：
 
 | 手段 | 强度 | 说明 |
 | --- | --- | --- |
-| `branch-policy.yml` | 红叉，不拦 | PR 方向不合规会失败；未开 required status check 时作者仍点得动 Merge |
+| Branch protection（`main`） | 服务端硬拦 | 必须走 PR（required approving reviews = 0，单人仓库不能自审）；required status check：GitHub Actions 的 `允许的合并方向`；`enforce_admins = true`；禁止 force push、禁止删除分支；不要求 head 必须最新（strict 关闭） |
+| Branch protection（`develop`） | 服务端硬拦 | 同上；`允许的合并方向` 同时限制 head 只能是短分支 |
+| `branch-policy.yml` | 检查 | PR 方向校验 + `release/*` 创建时的起点校验；在 `main` / `develop` 上作为 required check 生效 |
 | `.githooks/pre-push` | 本机拦截 | 需每人执行一次 `git config core.hooksPath .githooks`，`--no-verify` 可绕 |
-| 代码评审 | 真正有效 | 合并权限集中在少数人手里，这一条仍是主要防线 |
+| 代码评审 | 组织手段 | 合并权限集中在少数人手里 |
 
-建议在 GitHub 仓库设置里补上服务端保护（公开仓库免费）：
+由此得到的实际效果：
 
-- **Settings → Branches**：为 `main` 和 `develop` 各加一条 branch protection rule
-  - Require a pull request before merging
-  - Require status checks to pass，勾选 `branch-policy` 的 `允许的合并方向`
-  - 禁止 force push 和删除分支
-- 或者 **Settings → Rules → New ruleset**，按 `main` / `develop` 的分支模式批量套用同样的规则。
+- `main` / `develop` 不能直接 push，管理员也不例外（`enforce_admins = true`）：必须开 PR，
+  且 `允许的合并方向` 通过才能 Merge；方向或分支名不合规会变红并阻塞 Merge。
+- required approve 为 0，单人维护不需要别人点 Approve；有协作者后可把
+  `required_approving_review_count` 调成 1。
+- **`release/*` 没有走 branch protection**：REST API 只支持已存在分支名，不支持
+  `release/*` 通配符；而 Rulesets 的 required status check 会连带拦截直接向
+  `release/*` 的修复提交（发版流程需要直接 push 修复）。所以"`release/*` 不接受合并"
+  目前由 `branch-policy.yml` 的红叉 + 创建时的 `release-origin` 校验承担，不是硬拦。
 
-打开之后，`branch-policy` 与"必须走 PR"从红叉提示升级成真正的拦截。
+如果以后要把 `release/*` 的合并也变成服务端硬拦，可以在 Settings → Rules 建一条覆盖
+`refs/heads/release/*` 的 ruleset，并接受"向 release 分支也只能走 PR"的代价。
 规则本身比强制工具重要——工具只防手滑。
 
 ## 一次性准备（每人一次）
