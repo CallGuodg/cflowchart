@@ -585,7 +585,7 @@ packaging/          Capa de distribución, no participa en tiempo de ejecución
 
 ---
 
-## ⚠️ Limitaciones conocidas
+## ⚠ Limitaciones conocidas
 
 - **Las macros no se expanden**, así que el flujo dentro de `#define` es invisible.
 - **Las etiquetas `goto` solo se resuelven dentro de la misma función**; entre funciones no se admite (C tampoco lo permite).
