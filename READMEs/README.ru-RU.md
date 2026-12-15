@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/CallGuodg/cflowchart/releases"><img src="https://img.shields.io/badge/release-v0.7.0-2ea44f" alt="release v0.7.0" /></a>
+  <a href="https://github.com/CallGuodg/cflowchart/releases"><img src="https://img.shields.io/badge/release-v0.7.1-2ea44f" alt="release v0.7.1" /></a>
   <a href="#-разработка-и-релизы"><img src="https://img.shields.io/badge/tests-162%20passing-brightgreen" alt="162 tests passing" /></a>
   <img src="https://img.shields.io/badge/python-3.9+-3776ab" alt="Python 3.9+" />
   <img src="https://img.shields.io/badge/C-tree--sitter-orange" alt="C / tree-sitter" />
@@ -120,8 +120,8 @@ cflowchart obc_control.c -f run_protection_check -F svg -o out/protection.svg
 
 | Что нужно | Что взять | Требования |
 |---|---|---|
-| Запустить на своём ПК двойным щелчком | `cflowchart-0.7.0-win64.zip` | Windows 10/11 x64; exe без зависимостей, для `start-web.bat` нужен Python 3.10+ |
-| Развернуть на сервере, раздать в LAN | `cflowchart-0.7.0-web.zip` | Docker или Python 3.9+ |
+| Запустить на своём ПК двойным щелчком | `cflowchart-0.7.1-win64.zip` | Windows 10/11 x64; exe без зависимостей, для `start-web.bat` нужен Python 3.10+ |
+| Развернуть на сервере, раздать в LAN | `cflowchart-0.7.1-web.zip` | Docker или Python 3.9+ |
 | Отправить одну схему другому человеку | Однофайловый HTML из `-F html --inline-mermaid` | Только браузер |
 
 Всё на странице [Releases](https://github.com/CallGuodg/cflowchart/releases), вместе с `SHA256SUMS.txt`:
@@ -156,7 +156,7 @@ cflowchart.exe doctor
 ```
 
 ```text
-cflowchart   0.7.0
+cflowchart   0.7.1
 python       3.13.14  (frozen bundle)
 platform     win32
 web assets   ok  (C:\Users\you\AppData\Local\Temp\_MEIxxxx\cflowchart\web_assets, mermaid 3.2 MB)
@@ -184,14 +184,14 @@ exe — один файл, ничего не устанавливает, не п
 ### 3. Развёртывание веб-интерфейса
 
 ```bash
-unzip cflowchart-0.7.0-web.zip && cd cflowchart-0.7.0-web
+unzip cflowchart-0.7.1-web.zip && cd cflowchart-0.7.1-web
 docker compose up -d --build
 ```
 
 Откройте `http://<адрес-сервера>:8765/`. В пакете есть независимый от платформы wheel; на машинах без Docker:
 
 ```bash
-pip install cflowchart-0.7.0-py3-none-any.whl
+pip install cflowchart-0.7.1-py3-none-any.whl
 cflowchart serve --host 0.0.0.0 -p 8765 --no-browser
 ```
 
@@ -200,7 +200,7 @@ cflowchart serve --host 0.0.0.0 -p 8765 --no-browser
 ### 4. Установка через pip (любая платформа)
 
 ```bash
-pip install cflowchart-0.7.0-py3-none-any.whl
+pip install cflowchart-0.7.1-py3-none-any.whl
 python -m cflowchart.cli doctor
 ```
 
@@ -625,7 +625,7 @@ feature/*  ──PR──▶  develop  ──PR──▶  main  ──ветка
 - `main` может сливаться только из `develop`
 - `release/*` может ответвляться только от `main`
 
-Полные правила, матрица проверок, шаги релиза и «какие ограничения нельзя реализовать на бесплатном плане приватного репозитория» — в [`docs/branching.md`](../docs/branching.md). Перед коммитом рекомендуется включить локальный сторож:
+Полные правила, матрица проверок, шаги релиза и как превратить проверку политики веток в серверный обязательный барьер — в [`docs/branching.md`](../docs/branching.md). Перед коммитом рекомендуется включить локальный сторож:
 
 ```bash
 git config core.hooksPath .githooks
@@ -670,5 +670,5 @@ python packaging/build.py --skip-exe
 </p>
 
 <p align="center">
-  <sub>Proprietary · © Hanson</sub>
+  <sub><a href="../LICENSE">MIT License</a> · © Hanson</sub>
 </p>

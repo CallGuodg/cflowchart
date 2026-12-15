@@ -128,6 +128,7 @@ def make_windows_zip(exe: Path, wheel: Path | None, ver: str) -> Path:
     stage_launcher(stage, ver)
     shutil.copy2(PACKAGING / "START-HERE.txt", stage / "START-HERE.txt")
     shutil.copy2(ROOT / "README.md", stage / "README.md")
+    shutil.copy2(ROOT / "LICENSE", stage / "LICENSE")
     shutil.copytree(ROOT / "examples", stage / "examples")
 
     # One offline demo so a reader can see the output before running anything.
@@ -167,6 +168,7 @@ def make_web_zip(wheel: Path, ver: str) -> Path:
     for name in ("Dockerfile", "docker-compose.yml", "DEPLOY.md"):
         shutil.copy2(PACKAGING / name, stage / name)
     shutil.copy2(wheel, stage / wheel.name)
+    shutil.copy2(ROOT / "LICENSE", stage / "LICENSE")
     stage_launcher(stage, ver)
     shutil.copytree(ROOT / "examples", stage / "examples")
 

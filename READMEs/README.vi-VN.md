@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/CallGuodg/cflowchart/releases"><img src="https://img.shields.io/badge/release-v0.7.0-2ea44f" alt="release v0.7.0" /></a>
+  <a href="https://github.com/CallGuodg/cflowchart/releases"><img src="https://img.shields.io/badge/release-v0.7.1-2ea44f" alt="release v0.7.1" /></a>
   <a href="#-phát-triển-và-phát-hành"><img src="https://img.shields.io/badge/tests-162%20passing-brightgreen" alt="162 tests passing" /></a>
   <img src="https://img.shields.io/badge/python-3.9+-3776ab" alt="Python 3.9+" />
   <img src="https://img.shields.io/badge/C-tree--sitter-orange" alt="C / tree-sitter" />
@@ -120,8 +120,8 @@ cflowchart obc_control.c -f run_protection_check -F svg -o out/protection.svg
 
 | Bạn muốn làm gì | Dùng cái này | Yêu cầu |
 |---|---|---|
-| Dùng trên máy mình, nhấp đúp là chạy | `cflowchart-0.7.0-win64.zip` | Windows 10/11 x64; exe không cần phụ thuộc, `start-web.bat` cần Python 3.10+ |
-| Triển khai máy chủ, chia sẻ qua LAN | `cflowchart-0.7.0-web.zip` | Docker hoặc Python 3.9+ |
+| Dùng trên máy mình, nhấp đúp là chạy | `cflowchart-0.7.1-win64.zip` | Windows 10/11 x64; exe không cần phụ thuộc, `start-web.bat` cần Python 3.10+ |
+| Triển khai máy chủ, chia sẻ qua LAN | `cflowchart-0.7.1-web.zip` | Docker hoặc Python 3.9+ |
 | Chỉ gửi một sơ đồ cho người khác xem | HTML một tệp từ `-F html --inline-mermaid` | Chỉ cần trình duyệt |
 
 Tất cả ở trang [Releases](https://github.com/CallGuodg/cflowchart/releases), kèm `SHA256SUMS.txt`:
@@ -156,7 +156,7 @@ cflowchart.exe doctor
 ```
 
 ```text
-cflowchart   0.7.0
+cflowchart   0.7.1
 python       3.13.14  (frozen bundle)
 platform     win32
 web assets   ok  (C:\Users\you\AppData\Local\Temp\_MEIxxxx\cflowchart\web_assets, mermaid 3.2 MB)
@@ -183,14 +183,14 @@ exe là một tệp đơn, không cài đặt, không ghi registry: xóa tệp l
 ### 3. Triển khai giao diện web
 
 ```bash
-unzip cflowchart-0.7.0-web.zip && cd cflowchart-0.7.0-web
+unzip cflowchart-0.7.1-web.zip && cd cflowchart-0.7.1-web
 docker compose up -d --build
 ```
 
 Mở `http://<địa-chỉ-máy-chủ>:8765/`. Gói có kèm một wheel độc lập nền tảng; máy không có Docker thì dùng trực tiếp:
 
 ```bash
-pip install cflowchart-0.7.0-py3-none-any.whl
+pip install cflowchart-0.7.1-py3-none-any.whl
 cflowchart serve --host 0.0.0.0 -p 8765 --no-browser
 ```
 
@@ -199,7 +199,7 @@ Chia sẻ trong LAN, dịch vụ systemd, proxy ngược Nginx và ranh giới b
 ### 4. Cài bằng pip (mọi nền tảng)
 
 ```bash
-pip install cflowchart-0.7.0-py3-none-any.whl
+pip install cflowchart-0.7.1-py3-none-any.whl
 python -m cflowchart.cli doctor
 ```
 
@@ -623,7 +623,7 @@ feature/*  ──PR──▶  develop  ──PR──▶  main  ──nhánh─�
 - `main` chỉ được gộp từ `develop`
 - `release/*` chỉ được tách từ `main`
 
-Quy tắc đầy đủ, ma trận kiểm tra, các bước phát hành và «ràng buộc nào không làm được trên gói Free của kho riêng tư» xem [`docs/branching.md`](../docs/branching.md). Trước khi commit nên bật vệ binh cục bộ:
+Quy tắc đầy đủ, ma trận kiểm tra, các bước phát hành và cách biến kiểm tra chính sách nhánh thành cổng bắt buộc phía máy chủ xem [`docs/branching.md`](../docs/branching.md). Trước khi commit nên bật vệ binh cục bộ:
 
 ```bash
 git config core.hooksPath .githooks
@@ -667,5 +667,5 @@ Những gì trong `dist/` chính là nội dung tải lên trang Releases. Hai �
 </p>
 
 <p align="center">
-  <sub>Proprietary · © Hanson</sub>
+  <sub><a href="../LICENSE">MIT License</a> · © Hanson</sub>
 </p>

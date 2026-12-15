@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/CallGuodg/cflowchart/releases"><img src="https://img.shields.io/badge/release-v0.7.0-2ea44f" alt="release v0.7.0" /></a>
+  <a href="https://github.com/CallGuodg/cflowchart/releases"><img src="https://img.shields.io/badge/release-v0.7.1-2ea44f" alt="release v0.7.1" /></a>
   <a href="#-開發與發佈"><img src="https://img.shields.io/badge/tests-162%20passing-brightgreen" alt="162 tests passing" /></a>
   <img src="https://img.shields.io/badge/python-3.9+-3776ab" alt="Python 3.9+" />
   <img src="https://img.shields.io/badge/C-tree--sitter-orange" alt="C / tree-sitter" />
@@ -120,8 +120,8 @@ cflowchart obc_control.c -f run_protection_check -F svg -o out/protection.svg
 
 | 你要做什麼 | 拿這個 | 需要什麼 |
 |---|---|---|
-| 在自己電腦上用，雙擊就開 | `cflowchart-0.7.0-win64.zip` | Windows 10/11 x64；exe 免相依，`start-web.bat` 要 Python 3.10+ |
-| 部署到伺服器、區域網路共享 | `cflowchart-0.7.0-web.zip` | Docker，或 Python 3.9+ |
+| 在自己電腦上用，雙擊就開 | `cflowchart-0.7.1-win64.zip` | Windows 10/11 x64；exe 免相依，`start-web.bat` 要 Python 3.10+ |
+| 部署到伺服器、區域網路共享 | `cflowchart-0.7.1-web.zip` | Docker，或 Python 3.9+ |
 | 只把一張圖發給別人看 | `-F html --inline-mermaid` 出的單檔 HTML | 只要瀏覽器 |
 
 都在 [Releases](https://github.com/CallGuodg/cflowchart/releases) 頁面，附帶 `SHA256SUMS.txt`：
@@ -156,7 +156,7 @@ cflowchart.exe doctor
 ```
 
 ```text
-cflowchart   0.7.0
+cflowchart   0.7.1
 python       3.13.14  (frozen bundle)
 platform     win32
 web assets   ok  (C:\Users\you\AppData\Local\Temp\_MEIxxxx\cflowchart\web_assets, mermaid 3.2 MB)
@@ -182,14 +182,14 @@ exe 是單檔、免安裝、不寫登錄檔，刪掉檔案就算解除安裝。
 ### 3. 部署 Web UI
 
 ```bash
-unzip cflowchart-0.7.0-web.zip && cd cflowchart-0.7.0-web
+unzip cflowchart-0.7.1-web.zip && cd cflowchart-0.7.1-web
 docker compose up -d --build
 ```
 
 打開 `http://<伺服器位址>:8765/`。套件裡帶一個平台無關的 wheel，沒有 Docker 的機器直接：
 
 ```bash
-pip install cflowchart-0.7.0-py3-none-any.whl
+pip install cflowchart-0.7.1-py3-none-any.whl
 cflowchart serve --host 0.0.0.0 -p 8765 --no-browser
 ```
 
@@ -198,7 +198,7 @@ cflowchart serve --host 0.0.0.0 -p 8765 --no-browser
 ### 4. pip 安裝（任何平台）
 
 ```bash
-pip install cflowchart-0.7.0-py3-none-any.whl
+pip install cflowchart-0.7.1-py3-none-any.whl
 python -m cflowchart.cli doctor
 ```
 
@@ -647,7 +647,7 @@ feature/*  ──PR──▶  develop  ──PR──▶  main  ──拉出─�
 - `main` 只能從 `develop` 合併
 - `release/*` 只能從 `main` 拉出
 
-完整規則、校驗矩陣、發版步驟，以及「哪些約束在私有倉庫 Free 方案下做不到」，
+完整規則、校驗矩陣、發版步驟，以及如何把分支方向檢查升級成伺服器端強制攔截，
 見 [`docs/branching.md`](../docs/branching.md)。提交前建議啟用本機守衛：
 
 ```bash
@@ -692,5 +692,5 @@ python packaging/build.py --skip-exe
 </p>
 
 <p align="center">
-  <sub>Proprietary · © Hanson</sub>
+  <sub><a href="../LICENSE">MIT License</a> · © Hanson</sub>
 </p>
