@@ -4,11 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cflowchart"
-version = "0.7.0"
+version = "0.7.1"
 description = "Generate standard ISO 5807 flowcharts from C functions"
 readme = "README.md"
 requires-python = ">=3.9"
-license = { text = "Proprietary" }
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "Hanson" }]
 keywords = ["c", "flowchart", "control-flow-graph", "static-analysis", "embedded"]
 

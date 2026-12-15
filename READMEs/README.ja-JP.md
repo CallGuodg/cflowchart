@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/CallGuodg/cflowchart/releases"><img src="https://img.shields.io/badge/release-v0.7.0-2ea44f" alt="release v0.7.0" /></a>
+  <a href="https://github.com/CallGuodg/cflowchart/releases"><img src="https://img.shields.io/badge/release-v0.7.1-2ea44f" alt="release v0.7.1" /></a>
   <a href="#-開発とリリース"><img src="https://img.shields.io/badge/tests-162%20passing-brightgreen" alt="162 tests passing" /></a>
   <img src="https://img.shields.io/badge/python-3.9+-3776ab" alt="Python 3.9+" />
   <img src="https://img.shields.io/badge/C-tree--sitter-orange" alt="C / tree-sitter" />
@@ -120,8 +120,8 @@ cflowchart obc_control.c -f run_protection_check -F svg -o out/protection.svg
 
 | やりたいこと | 使うもの | 必要なもの |
 |---|---|---|
-| 自分の PC でダブルクリックして使う | `cflowchart-0.7.0-win64.zip` | Windows 10/11 x64；exe は依存なし、`start-web.bat` は Python 3.10+ |
-| サーバーにデプロイ、LAN で共有 | `cflowchart-0.7.0-web.zip` | Docker、または Python 3.9+ |
+| 自分の PC でダブルクリックして使う | `cflowchart-0.7.1-win64.zip` | Windows 10/11 x64；exe は依存なし、`start-web.bat` は Python 3.10+ |
+| サーバーにデプロイ、LAN で共有 | `cflowchart-0.7.1-web.zip` | Docker、または Python 3.9+ |
 | 図を 1 枚だけ人に送る | `-F html --inline-mermaid` で出力した単一 HTML | ブラウザのみ |
 
 すべて [Releases](https://github.com/CallGuodg/cflowchart/releases) ページにあり、`SHA256SUMS.txt` も付属：
@@ -156,7 +156,7 @@ cflowchart.exe doctor
 ```
 
 ```text
-cflowchart   0.7.0
+cflowchart   0.7.1
 python       3.13.14  (frozen bundle)
 platform     win32
 web assets   ok  (C:\Users\you\AppData\Local\Temp\_MEIxxxx\cflowchart\web_assets, mermaid 3.2 MB)
@@ -184,14 +184,14 @@ exe は単一ファイルでインストール不要、レジストリにも書�
 ### 3. Web UI のデプロイ
 
 ```bash
-unzip cflowchart-0.7.0-web.zip && cd cflowchart-0.7.0-web
+unzip cflowchart-0.7.1-web.zip && cd cflowchart-0.7.1-web
 docker compose up -d --build
 ```
 
 `http://<サーバーアドレス>:8765/` を開きます。パッケージにはプラットフォーム非依存の wheel も入っているので、Docker がないマシンでは直接：
 
 ```bash
-pip install cflowchart-0.7.0-py3-none-any.whl
+pip install cflowchart-0.7.1-py3-none-any.whl
 cflowchart serve --host 0.0.0.0 -p 8765 --no-browser
 ```
 
@@ -200,7 +200,7 @@ LAN 共有、systemd サービス、Nginx リバースプロキシ、セキュ�
 ### 4. pip インストール（全プラットフォーム）
 
 ```bash
-pip install cflowchart-0.7.0-py3-none-any.whl
+pip install cflowchart-0.7.1-py3-none-any.whl
 python -m cflowchart.cli doctor
 ```
 
@@ -640,7 +640,7 @@ feature/*  ──PR──▶  develop  ──PR──▶  main  ──分岐─�
 - `main` は `develop` からのみマージ可能
 - `release/*` は `main` からのみ分岐可能
 
-完全なルール、検証マトリックス、リリース手順、「プライベートリポジトリの Free プランでは実現できない制約」は
+完全なルール、検証マトリックス、リリース手順、ブランチポリシー検査をサーバー側の強制ゲートに変える方法は
 [`docs/branching.md`](../docs/branching.md) を参照。コミット前にローカルガードの有効化を推奨：
 
 ```bash
@@ -686,5 +686,5 @@ python packaging/build.py --skip-exe
 </p>
 
 <p align="center">
-  <sub>Proprietary · © Hanson</sub>
+  <sub><a href="../LICENSE">MIT License</a> · © Hanson</sub>
 </p>
