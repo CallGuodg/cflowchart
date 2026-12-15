@@ -1,36 +1,81 @@
-# cflowchart
+<h1 align="center">cflowchart</h1>
 
-把 C 函数源码直接转成标准流程图。面向车载电源、充电机、电机控制这类以 C 为主、控制流复杂、且大量使用 `goto cleanup` 与状态机 `switch` 的嵌入式固件代码。
+<p align="center">
+  <strong>把 C 函数源码直接变成标准 ISO 5807 流程图。</strong>
+  <br />
+  <em>不需要能编译通过，不需要头文件，不需要宏定义 —— 丢一个 <code>.c</code> 文件进去就能出图。</em>
+</p>
+
+<p align="center">
+  <a href="https://github.com/CallGuodg/cflowchart/releases"><img src="https://img.shields.io/badge/release-v0.7.0-2ea44f" alt="release v0.7.0" /></a>
+  <a href="#-开发与发布"><img src="https://img.shields.io/badge/tests-162%20passing-brightgreen" alt="162 tests passing" /></a>
+  <img src="https://img.shields.io/badge/python-3.9+-3776ab" alt="Python 3.9+" />
+  <img src="https://img.shields.io/badge/C-tree--sitter-orange" alt="C / tree-sitter" />
+</p>
+
+<p align="center">
+  <img src="docs/images/web_ui.png" alt="cflowchart 实时编辑界面：左侧 C 代码，右侧流程图，下方接口变量表" width="880" />
+</p>
+
+---
+
+**接手一个两万行的充电机工程，保护逻辑埋在层层 `if` 和一片 `goto cleanup` 里，从哪开始看？**
+
+cflowchart 为车载电源、充电机、电机控制这类以 C 为主、控制流复杂、大量使用 `goto cleanup` 与状态机 `switch` 的嵌入式固件而生。它用 tree-sitter 做**容错语法解析**，只取语句结构、不做语义分析：代码带编译器扩展照样解析，未定义宏无影响，语法有错局部跳过、其余照常出图。
 
 ```bash
 cflowchart obc_control.c -f run_protection_check -F svg -o out/protection.svg
 ```
 
-不需要能编译通过，不需要头文件，不需要宏定义。丢一个 `.c` 文件进去就能出图。
+> **目标不是画一张看着复杂的图 —— 而是一张能一眼看清「分支怎么走、变量从哪来、改完动没动控制流」的图。**
 
-> **下载**：[Releases](https://github.com/CallGuodg/cflowchart/releases) 里有 Windows 免安装 exe、
-> pip 用的 wheel、Docker 部署包。选哪个、怎么用，见[「拿到它：三种形态」](#拿到它三种形态)。
-
----
-
-## 目录
-
-- [效果](#效果)
-- [实时编辑：代码与流程图联动](#实时编辑代码与流程图联动)
-- [对比两个版本：diff](#对比两个版本diff)
-- [为什么不用现成工具](#为什么不用现成工具)
-- [拿到它：三种形态](#拿到它三种形态)
-- [用法](#用法)
-- [支持的控制流](#支持的控制流)
-- [设计取舍](#设计取舍)
-- [架构](#架构)
-- [已知限制](#已知限制)
-- [开发](#开发)
-- [路线图](#路线图)
+<p align="center"><sub>
+<a href="#-功能">功能</a> · <a href="#-效果">效果</a> · <a href="#-快速开始">快速开始</a> · <a href="#-实时编辑代码与流程图联动">实时编辑</a> · <a href="#-对比两个版本diff">控制流 diff</a> · <a href="#-命令行与-python-api">用法</a> · <a href="#-架构">架构</a> · <a href="#-已知限制">限制</a> · <a href="#-路线图">路线图</a>
+</sub></p>
 
 ---
 
-## 效果
+## ✨ 功能
+
+> [!TIP]
+> 只想先看长什么样？跳到[效果](#-效果)；准备上手，直接看[快速开始](#-快速开始)。
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>🧭 容错解析，不要求能编译</h3>
+      <p>tree-sitter 只读语句结构：<code>__interrupt</code>、<code>#pragma CODE_SECTION</code>、<code>__attribute__</code>、未定义宏、写到一半的语法都能出图，不会整段失败。</p>
+    </td>
+    <td width="50%" valign="top">
+      <h3>🖥 实时编辑，代码与流程图联动</h3>
+      <p>左边写代码，右边即时出图，输入停下 260 ms 重算；点任意节点跳到源码行。语法没写完时保留上一张好图，不崩。</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>🧮 接口变量表</h3>
+      <p>列出形参、函数外变量与返回值，逐个标「输入 / 输出 / 读写」；代码和流程图同步上色。判定由三张规则表驱动，方向和类型还能手动改。</p>
+    </td>
+    <td width="50%" valign="top">
+      <h3>🎯 Shift+F8：跟着一个变量走</h3>
+      <p>光标停在变量上按一下，代码区同名标识符套琥珀环，流程图提到它的节点保留原色 + 琥珀边框，其余淡出；Esc 退出。</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>🔀 控制流 diff，不只看文本改了哪行</h3>
+      <p>对齐语句后比较每个分支点的出边，判断这次改动是「只改了阈值」还是「动了保护结构」；<code>--fail-on flow</code> 可当 PR 门禁。</p>
+    </td>
+    <td width="50%" valign="top">
+      <h3>📦 三种交付形态</h3>
+      <p>Windows 免安装 exe + 启动器、Docker / wheel 部署、单文件 HTML（可内嵌 Mermaid 离线看）。纯本地，代码不出机器。</p>
+    </td>
+  </tr>
+</table>
+
+---
+
+## 🧭 效果
 
 **goto 统一错误处理** —— 车载代码里最常见的保护逻辑写法，三条 `goto` 汇聚到 `shutdown` 标签：
 
@@ -65,14 +110,139 @@ cflowchart obc_control.c -f run_protection_check -F svg -o out/protection.svg
 
 ---
 
-## 实时编辑：代码与流程图联动
+## 🚀 快速开始
+
+### 1. 拿到它：三种形态
+
+| 你要做什么 | 拿这个 | 需要什么 |
+|---|---|---|
+| 自己电脑上用，双击就开 | `cflowchart-0.7.0-win64.zip` | Windows 10/11 x64；exe 免依赖，`start-web.bat` 要 Python 3.10+ |
+| 部署到服务器、局域网共享 | `cflowchart-0.7.0-web.zip` | Docker，或 Python 3.9+ |
+| 只把一张图发给别人看 | `-F html --inline-mermaid` 出的单文件 HTML | 只要浏览器 |
+
+都在 [Releases](https://github.com/CallGuodg/cflowchart/releases) 页面，附带 `SHA256SUMS.txt`：
+
+```bash
+sha256sum -c SHA256SUMS.txt
+```
+
+### 2. Windows 包（exe + 启动器）
+
+解压得到一个文件夹，里面有两个入口，任选其一：
+
+| 入口 | 起什么 | 依赖 | 会被安全策略拦吗 |
+|---|---|---|---|
+| `cflowchart.exe` | 本地服务 + 浏览器 | 无（自带 Python） | **会**，见下方说明 |
+| `start-web.bat` | 同上，参数、界面完全一致 | Python 3.10+ | 不会 |
+
+不知道选哪个就双击 `start-web.bat`。它会按顺序找当前 Python 里已装的同版本包、同目录的 wheel、旁边的源码树，然后用 `python -m cflowchart.cli serve` 起服务。
+
+exe 自带解释器，方便的是没装 Python 的机器；命令行用法在同一目录下：
+
+```bat
+cflowchart.exe motor.c -f ctrl_loop -F mermaid
+cflowchart.exe motor.c -f isr -F html --inline-mermaid -o isr.html
+cflowchart.exe diff old.c new.c
+```
+
+第一次用先跑自检，它会告诉你三件可能出问题的事（内置界面资源、C 解析器、Graphviz）到底通不通：
+
+```bat
+cflowchart.exe doctor
+```
+
+```text
+cflowchart   0.7.0
+python       3.13.14  (frozen bundle)
+platform     win32
+web assets   ok  (C:\Users\you\AppData\Local\Temp\_MEIxxxx\cflowchart\web_assets, mermaid 3.2 MB)
+parser       ok  (tree-sitter 0.23.2, tree-sitter-c 0.23.4; 6 nodes from a one-line function)
+graphviz     not found  -- only -F svg needs it; -F mermaid, -F html and `serve` work without it
+```
+
+exe 是单文件、免安装、不写注册表，删掉文件就算卸载。
+
+> [!WARNING]
+> **双击 exe 弹「智能应用控制已阻止可能不安全的应用」怎么办**
+>
+> 这台机器开了 Windows 11 的 Smart App Control，且处于强制模式。它在内核层
+> 只放行「有签名 + 有微软信誉」的可执行文件，**未签名的一律拦，包括本机刚
+> 编译出来的**；没有白名单、没有排除项。改文件名、换目录、加杀软例外、
+> 右键「解除锁定」、以管理员运行，全都不起作用。
+>
+> 解决办法：用 `start-web.bat`，或 `pip install` 那个 wheel。同一份代码、
+> 同一个 Web UI、同样的参数，只是走 `python.exe`（已签名）加载，不受该策略
+> 约束。关闭 Smart App Control 也能解决，但**一旦关闭只能重装系统才能再开**，
+> 公司电脑通常也不允许，不建议为内部工具动它。
+
+### 3. 部署 Web UI
+
+```bash
+unzip cflowchart-0.7.0-web.zip && cd cflowchart-0.7.0-web
+docker compose up -d --build
+```
+
+打开 `http://<服务器地址>:8765/`。包里带一个平台无关的 wheel，没有 Docker 的机器直接：
+
+```bash
+pip install cflowchart-0.7.0-py3-none-any.whl
+cflowchart serve --host 0.0.0.0 -p 8765 --no-browser
+```
+
+局域网共享、systemd 服务、Nginx 反代与安全边界，见包内 `DEPLOY.md`。
+
+### 4. pip 安装（任何平台）
+
+```bash
+pip install cflowchart-0.7.0-py3-none-any.whl
+python -m cflowchart.cli doctor
+```
+
+### 5. 从源码
+
+```bash
+git clone https://github.com/CallGuodg/cflowchart
+cd cflowchart
+pip install -e .
+```
+
+装完 `cflowchart` 提示找不到命令，是 Python 的 `Scripts` 目录不在 PATH：
+
+```bash
+# 方式一：用模块方式调用，永远可用
+python -m cflowchart.cli motor.c -f ctrl_loop -F svg
+
+# 方式二：把 Scripts 目录加进 PATH（Windows 下形如）
+# %LOCALAPPDATA%\Programs\Python\Python313\Scripts
+```
+
+### 6. 出 SVG 需要 Graphviz
+
+`-F dot` / `-F mermaid` / `-F html` / `serve` 都不需要它；只有 `-F svg` 要把 DOT 光栅化：
+
+```bash
+winget install --id Graphviz.Graphviz -e     # Windows
+brew install graphviz                        # macOS
+sudo apt install graphviz                    # Debian/Ubuntu
+```
+
+装在默认位置但忘了勾选"加入 PATH"也能找到：程序会自己查
+`%ProgramFiles%\Graphviz\bin`、`%LOCALAPPDATA%\Programs\Graphviz\bin`、
+`/opt/homebrew/bin`、`/usr/local/bin`。
+
+> [!NOTE]
+> **依赖版本已锁定**：`tree-sitter==0.23.2` + `tree-sitter-c==0.23.4`。
+> 0.25 以上版本的 wheel 带一个未签名的原生扩展，在启用代码完整性策略（WDAC）的 Windows 机器上会报
+> `DLL load failed ... 应用程序控制策略已阻止该文件`。原因和排查过程见 [docs/limitations.md](docs/limitations.md)。
+
+---
+
+## 🖥 实时编辑：代码与流程图联动
 
 ```bash
 python -m cflowchart.cli serve      # 自动打开 http://127.0.0.1:8765/
 cflowchart serve -p 8800 --no-browser
 ```
-
-![web ui](docs/images/web_ui.png)
 
 左边写代码，右边即时出图，**改一个字符图就跟着变**（输入停止 260 ms 后重算）。
 
@@ -84,7 +254,7 @@ cflowchart serve -p 8800 --no-browser
 - **纯本地**：只监听 `127.0.0.1`，代码不上传、不落盘，刷新后靠 localStorage 恢复上次内容
 - **两种刷新方式**：`自动`跟随输入，`手动`改完再刷新并把差异画在图上（下一节）
 - **接口变量表**：函数下方列出所有跨越函数边界的变量——形参、文件级 / 外部变量、返回值，
-  逐个标方向与类型，代码和流程图同步上色，见下一节
+  逐个标方向与类型，代码和流程图同步上色，见下
 - **表和图都能改**：类型与方向是下拉菜单，改完立刻同步到代码高亮和流程图（记在本地，下次还在）
 - **`Shift+F8` 跟着变量走**：光标停在某个变量上按一下，代码区和流程图同时把它标出来
 
@@ -119,6 +289,7 @@ cflowchart serve -p 8800 --no-browser
 编辑器跳到它出现的行。右侧「复制表格」给的是制表符分隔，可直接粘进 Excel；「MD」给
 Markdown 表格，贴进文档或 PR。
 
+> [!NOTE]
 > 这是语法层的判断，不是类型检查，也不是调用图：把指针传给**别的函数**再由它写回，
 > 这里看不见，只能标注地址外传。`struct` 按值传参的成员赋值算局部修改，因为调用方拿不到。
 
@@ -188,7 +359,7 @@ cflowchart motor.c -f isr -F html --inline-mermaid -o isr.html   # 3.3 MB，无�
 
 ---
 
-## 对比两个版本：diff
+## 🔀 对比两个版本：diff
 
 代码 review 时真正要回答的问题不是"改了几行"，而是**分支结构有没有变**。
 阈值从 48.0 V 改到 46.0 V、悄悄少一个保护判断，在文本 diff 里看起来一样小，但完全不是一回事。
@@ -252,7 +423,9 @@ git show HEAD~1:motor.c > /tmp/old.c && cflowchart diff /tmp/old.c motor.c --fai
 阈值定在 0.7：短条件共享的语法（`> `、`.0f`）太多，用 0.5 会把"换了保护条件"误报成"改了个数"，
 而这正是这套工具最不能漏的一类改动。
 
-## 为什么不用现成工具
+---
+
+## 🚫 为什么不用现成工具
 
 | 工具 | 问题 |
 |---|---|
@@ -269,128 +442,26 @@ git show HEAD~1:motor.c > /tmp/old.c && cflowchart diff /tmp/old.c motor.c --fai
 
 ---
 
-## 拿到它：三种形态
+## 🌐 支持的控制流
 
-| 你要做什么 | 拿这个 | 需要什么 |
+| 结构 | 状态 | 备注 |
 |---|---|---|
-| 自己电脑上用，双击就开 | `cflowchart-0.7.0-win64.zip` | Windows 10/11 x64；exe 免依赖，`start-web.bat` 要 Python 3.10+ |
-| 部署到服务器、局域网共享 | `cflowchart-0.7.0-web.zip` | Docker，或 Python 3.9+ |
-| 只把一张图发给别人看 | `-F html --inline-mermaid` 出的单文件 HTML | 只要浏览器 |
-
-都放在 [Releases](https://github.com/CallGuodg/cflowchart/releases) 页面，附带 `SHA256SUMS.txt`。
-
-### 一、Windows 包（exe + 启动器）
-
-解压得到一个文件夹，里面有两个入口，任选其一：
-
-| 入口 | 起什么 | 依赖 | 会被安全策略拦吗 |
-|---|---|---|---|
-| `cflowchart.exe` | 本地服务 + 浏览器 | 无（自带 Python） | **会**，见下方说明 |
-| `start-web.bat` | 同上，参数、界面完全一致 | Python 3.10+ | 不会 |
-
-不知道选哪个就双击 `start-web.bat`。它会按顺序找当前 Python 里已装的同版本包、
-同目录的 wheel、旁边的源码树，然后用 `python -m cflowchart.cli serve` 起服务。
-
-exe 自带解释器，方便的是没装 Python 的机器；命令行用法在同一目录下：
-
-```bat
-cflowchart.exe motor.c -f ctrl_loop -F mermaid
-cflowchart.exe motor.c -f isr -F html --inline-mermaid -o isr.html
-cflowchart.exe diff old.c new.c
-```
-
-第一次用先跑自检，它会告诉你三件可能出问题的事（内置界面资源、C 解析器、
-Graphviz）到底通不通：
-
-```bat
-cflowchart.exe doctor
-```
-
-```text
-cflowchart   0.7.0
-python       3.13.14  (frozen bundle)
-platform     win32
-web assets   ok  (C:\Users\you\AppData\Local\Temp\_MEIxxxx\cflowchart\web_assets, mermaid 3.2 MB)
-parser       ok  (tree-sitter 0.23.2, tree-sitter-c 0.23.4; 6 nodes from a one-line function)
-graphviz     not found  -- only -F svg needs it; -F mermaid, -F html and `serve` work without it
-```
-
-exe 是单文件、免安装、不写注册表，删掉文件就算卸载。
-
-### 二、部署 Web UI
-
-```bash
-unzip cflowchart-0.7.0-web.zip && cd cflowchart-0.7.0-web
-docker compose up -d --build
-```
-
-打开 `http://<服务器地址>:8765/`。包里带一个平台无关的 wheel，没有 Docker 的机器直接：
-
-```bash
-pip install cflowchart-0.7.0-py3-none-any.whl
-cflowchart serve --host 0.0.0.0 -p 8765 --no-browser
-```
-
-局域网共享、systemd 服务、Nginx 反代与安全边界，见包内 `DEPLOY.md`。
-
-### 三、pip 安装（任何平台）
-
-```bash
-pip install cflowchart-0.7.0-py3-none-any.whl
-python -m cflowchart.cli doctor
-```
-
-> **双击 exe 弹「智能应用控制已阻止可能不安全的应用」怎么办**
->
-> 这台机器开了 Windows 11 的 Smart App Control，且处于强制模式。它在内核层
-> 只放行「有签名 + 有微软信誉」的可执行文件，**未签名的一律拦，包括本机刚
-> 编译出来的**；没有白名单、没有排除项。改文件名、换目录、加杀软例外、
-> 右键「解除锁定」、以管理员运行，全都不起作用。
->
-> 解决办法：用 `start-web.bat`，或 `pip install` 那个 wheel。同一份代码、
-> 同一个 Web UI、同样的参数，只是走 `python.exe`（已签名）加载，不受该策略
-> 约束。关闭 Smart App Control 也能解决，但**一旦关闭只能重装系统才能再开**，
-> 公司电脑通常也不允许，不建议为内部工具动它。
-
-### 从源码
-
-```bash
-git clone https://github.com/CallGuodg/cflowchart
-cd cflowchart
-pip install -e .
-```
-
-装完 `cflowchart` 提示找不到命令，是 Python 的 `Scripts` 目录不在 PATH：
-
-```bash
-# 方式一：用模块方式调用，永远可用
-python -m cflowchart.cli motor.c -f ctrl_loop -F svg
-
-# 方式二：把 Scripts 目录加进 PATH（Windows 下形如）
-# %LOCALAPPDATA%\Programs\Python\Python313\Scripts
-```
-
-### 出 SVG 需要 Graphviz
-
-`-F dot` / `-F mermaid` / `-F html` / `serve` 都不需要它；只有 `-F svg` 要把 DOT 光栅化：
-
-```bash
-winget install --id Graphviz.Graphviz -e     # Windows
-brew install graphviz                        # macOS
-sudo apt install graphviz                    # Debian/Ubuntu
-```
-
-装在默认位置但忘了勾选"加入 PATH"也能找到：程序会自己查
-`%ProgramFiles%\Graphviz\bin`、`%LOCALAPPDATA%\Programs\Graphviz\bin`、
-`/opt/homebrew/bin`、`/usr/local/bin`。
-
-> **依赖版本已锁定**：`tree-sitter==0.23.2` + `tree-sitter-c==0.23.4`。
-> 0.25 以上版本的 wheel 带一个未签名的原生扩展，在启用代码完整性策略（WDAC）的 Windows 机器上会报
-> `DLL load failed ... 应用程序控制策略已阻止该文件`。原因和排查过程见 [docs/limitations.md](docs/limitations.md)。
+| `if` / `else if` / `else` | ✅ | 带 T/F 分支标签 |
+| `for` | ✅ | 初始化、条件、步进分离 |
+| `while` | ✅ | 回边正确 |
+| `do-while` | ✅ | 条件在循环体之后 |
+| `switch` / `case` / `default` | ✅ | **含空 case 的 fallthrough** |
+| `break` / `continue` | ✅ | 正确绑定到最近的循环或 switch |
+| `goto` / 标签 | ✅ | 支持前向与后向跳转，多 goto 汇聚 |
+| `return` | ✅ | 多个 return 共用一个出口 |
+| 嵌套组合 | ✅ | break 在 switch 内不误连到外层循环 |
+| 注释 | ✅ | 自动忽略，不产生节点 |
+| 裸语句块 | ✅ | 只粘贴函数体也能出图 |
+| 编译器扩展关键字 | ✅ | 容错跳过 |
 
 ---
 
-## 用法
+## 🎛 命令行与 Python API
 
 ### 命令行
 
@@ -465,26 +536,7 @@ open("ctrl.dot", "w").write(render_dot(cfg))
 
 ---
 
-## 支持的控制流
-
-| 结构 | 状态 | 备注 |
-|---|---|---|
-| `if` / `else if` / `else` | ✅ | 带 T/F 分支标签 |
-| `for` | ✅ | 初始化、条件、步进分离 |
-| `while` | ✅ | 回边正确 |
-| `do-while` | ✅ | 条件在循环体之后 |
-| `switch` / `case` / `default` | ✅ | **含空 case 的 fallthrough** |
-| `break` / `continue` | ✅ | 正确绑定到最近的循环或 switch |
-| `goto` / 标签 | ✅ | 支持前向与后向跳转，多 goto 汇聚 |
-| `return` | ✅ | 多个 return 共用一个出口 |
-| 嵌套组合 | ✅ | break 在 switch 内不误连到外层循环 |
-| 注释 | ✅ | 自动忽略，不产生节点 |
-| 裸语句块 | ✅ | 只粘贴函数体也能出图 |
-| 编译器扩展关键字 | ✅ | 容错跳过 |
-
----
-
-## 设计取舍
+## 🧠 设计取舍
 
 这几条是刻意的决定，不是没做完：
 
@@ -507,7 +559,10 @@ open("ctrl.dot", "w").write(render_dot(cfg))
 
 ---
 
-## 架构
+## 🔧 架构
+
+核心资产是中间那层 CFG，不是画图。加新的输出格式（PlantUML、draw.io、Visio XML）只需要写一个 renderer，不碰分析代码；
+Web 界面同理，它只是又一个 CFG 的消费者 —— 浏览器里不做任何 C 解析，所以界面永远不可能和命令行得出不同的图。
 
 ```
 C 源码
@@ -541,12 +596,12 @@ packaging/          分发层，不参与运行时
   └─ DEPLOY.md        部署手册：Docker / systemd / 局域网 / 安全边界
 ```
 
-核心资产是中间那层 CFG，不是画图。加新的输出格式（PlantUML、draw.io、Visio XML）只需要写一个 renderer，不碰分析代码；
-Web 界面同理，它只是又一个 CFG 的消费者 —— 浏览器里不做任何 C 解析，所以界面永远不可能和命令行得出不同的图。
+**静态解析与展示严格分层**：parser / ir / cfg / interface / diff 是确定性的静态分析，同一段代码每次得到同一张图；
+renderer 和 Web UI 只是消费者。浏览器里不做任何 C 解析，所以界面永远不可能和命令行得出不同的图。
 
 ---
 
-## 已知限制
+## ⚠️ 已知限制
 
 - **不展开宏**，所以 `#define` 里的控制流不可见。
 - **`goto` 标签只在同一函数内解析**，跨函数自然不支持（C 也不允许）。
@@ -563,7 +618,7 @@ Web 界面同理，它只是又一个 CFG 的消费者 —— 浏览器里不做
 
 ---
 
-## 开发
+## 🤝 开发与发布
 
 ```bash
 pip install -e .
@@ -613,7 +668,9 @@ python packaging/build.py --skip-exe
 - `doctor` 子命令就是为"装完之后到底行不行"准备的，它真的去解析一段 C、真的去读一遍界面资源，
   而不是检查文件在不在。
 
-## 路线图
+---
+
+## 🗺 路线图
 
 - [ ] 多函数联合视图（调用链 + 内部控制流）
 - [x] 交互式界面：左右联动编辑、点节点跳源码（`cflowchart serve`）
@@ -623,3 +680,13 @@ python packaging/build.py --skip-exe
 - [x] 把 diff 接进 Web 界面（`-F html` 左右并排；`serve` 手动刷新后在图上叠加差异）
 - [x] 打包分发：Windows 单文件 exe、wheel、Docker 部署包、GitHub Release
 - [ ] 圈复杂度 / 嵌套深度报告
+
+---
+
+<p align="center">
+  <strong>别盯着代码猜控制流。丢进去，让它画出来。</strong>
+</p>
+
+<p align="center">
+  <sub>Proprietary · © Hanson</sub>
+</p>
